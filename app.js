@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -13,7 +13,7 @@ const store = {
 };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
-const SECTIONS = ['Fruta y verdura', 'Carne', 'Pescado', 'Lácteos y huevos', 'Panadería', 'Despensa', 'Congelados', 'Especias y salsas', 'Bebidas', 'Otros'];
+const SECTIONS = ['Fruta y verdura', 'Carne', 'Pescado', 'Lácteos y huevos', 'Panadería', 'Despensa', 'Congelados', 'Platos cocinados congelados', 'Comida preparada en bote', 'Snacks', 'Especias y salsas', 'Bebidas', 'Otros'];
 const DAYN = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['cena', 'Cena']];
@@ -609,6 +609,7 @@ function wizard() {
     try {
       const res = await db.ai(payload);
       await saveNewMenu(res, payload);
+      setTimeout(lowStockSheet, 1200);
       busy(false); tab = 'menu'; store.set('tab', tab); render(); scrollTo(0, 0);
       toast('¡Menú listo! Y la lista de la compra también 🛒');
     } catch (err) { busy(false); toast(errMsg(err), 10000); }
@@ -823,6 +824,85 @@ function usedFromPantry(r) {
     toast([g ? `${g} quitado${g > 1 ? 's' : ''} de la despensa` : '', c ? `${c} a la lista de la compra` : ''].filter(Boolean).join(' · '));
   };
   paint();
+}
+
+// ---------- lo que se va a gastar de la despensa con el menú
+const toBase = (n, u) => { u = (u || '').toLowerCase(); if (u === 'kg') return [n * 1000, 'g']; if (u === 'l') return [n * 1000, 'ml']; if (u === 'docena') return [n * 12, 'ud']; if (!u || u === 'ud' || u === 'unidad' || u === 'unidades') return [n, 'ud']; return [n, u]; };
+function lowStockSheet() {
+  if (!menu || !hh) return;
+  const pan = items.filter(i => i.kind === 'pantry'), out = [];
+  const people = menu.data.params?.people;
+  for (const p of pan) {
+    const pn = norm(p.name); let need = 0, needU = null, uses = 0, comparable = true;
+    for (const s of menuSlots()) {
+      const r = s.meal.recipe, f = (people || r.servings) / (r.servings || 1);
+      for (const i of r.ingredients || []) {
+        const n = norm(i.name); if (!n || BASICS.includes(n) || !(n === pn || n.includes(pn) || pn.includes(n))) continue;
+        uses++;
+        if (i.qty == null || isNaN(i.qty)) { comparable = false; continue; }
+        const [v, u] = toBase(i.qty * f, i.unit);
+        if (needU && needU !== u) comparable = false; needU = u; need += v;
+      }
+    }
+    if (!uses) continue;
+    const [hv, hu] = (() => { const [a, b] = splitQty(p.qty); const n = num(a); return n ? toBase(n, b || 'ud') : [0, null]; })();
+    let st, left = null;
+    if (comparable && hv && needU === hu) { left = hv - need; st = left <= hv * 0.15 ? 'acaba' : left <= hv * 0.35 ? 'poco' : null; }
+    else st = 'usa';
+    if (st) out.push({ p, st, uses, left, unit: hu, on: st !== 'usa' && !items.some(i => i.kind === 'shop' && !i.done && norm(i.name) === pn) });
+  }
+  if (!out.length) return;
+  const label = x => x.st === 'acaba' ? '<span class="chip warn">se acaba</span>' : x.st === 'poco' ? `<span class="chip">quedará poco${x.left != null ? ' · ' + esc(fmtQty(x.left, x.unit === 'ud' ? '' : x.unit)) : ''}</span>` : `<span class="chip">se usa en ${x.uses} ${x.uses === 1 ? 'plato' : 'platos'}</span>`;
+  const b = openSheet(`<h2>Lo que gasta el menú</h2><p class="soft">Esto de tu despensa se va a acabar o quedará poco con el menú. Marca lo que quieras apuntar en la lista de la compra.</p>
+    <div class="items" id="lsList">${out.map((x, k) => `<div class="item ${x.on ? 'done' : ''}" data-k="${k}"><button class="tick" data-t></button><span class="name">${esc(nice(x.p.name))}<br><small class="soft">${esc(x.p.qty || 'sin cantidad')}</small></span>${label(x)}</div>`).join('')}</div>
+    <div class="actions"><button class="btn accent" id="lsOk">Apuntar en la lista</button><button class="btn ghost" id="lsNo">Ahora no</button></div>`);
+  b.querySelectorAll('#lsList .item').forEach(el => el.querySelector('[data-t]').onclick = () => { const x = out[el.dataset.k]; x.on = !x.on; el.classList.toggle('done', x.on); });
+  b.querySelector('#lsNo').onclick = closeSheet;
+  b.querySelector('#lsOk').onclick = async () => {
+    const rows = out.filter(x => x.on).map(x => ({ id: uid(), kind: 'shop', name: x.p.name, qty: '', section: x.p.section || guessSection(x.p.name), done: false, deleted: false, source: 'mano', list: '' }));
+    closeSheet(); if (!rows.length) return;
+    await saveItems(rows); render(); toast(`${rows.length} ${rows.length === 1 ? 'cosa apuntada' : 'cosas apuntadas'} en la lista`);
+  };
+}
+
+// ---------- propuesta para una dieta equilibrada (pautas generales, según lo que hay en casa)
+function balancedSheet() {
+  const s = settings(), ppl = s.people || 2, diet = norm(s.diet), alg = norm(s.allergies + ' ' + s.dislikes);
+  const have = [...items.filter(i => i.kind === 'pantry' || (i.kind === 'shop' && !i.done)).map(i => norm(i.name)),
+    ...menuSlots().flatMap(x => (x.meal.recipe.ingredients || []).map(i => norm(i.name)))];
+  const veg = /vegetarian|vegana/.test(diet), vegan = /vegana/.test(diet), noLact = /lactosa|leche/.test(alg) || /sin lactosa/.test(diet);
+  const G = [
+    { k: 'Fruta', re: /manzan|platan|naranj|mandarin|pera|kiwi|fresa|uva|melon|sandia|pina|fruta|melocoton|cereza|mango|arandano|granada/, min: 3, tip: '2-3 piezas al día, mejor variadas', sug: [['Manzanas', `${Math.ceil(ppl * 3.5)} ud`], ['Plátanos', `${Math.ceil(ppl * 3.5)} ud`], ['Mandarinas o naranjas', `${ppl} kg`]] },
+    { k: 'Verdura y hortaliza', re: /lechug|tomat|zanahor|calabac|espinac|brocol|judia verde|pimient|berenj|coliflor|acelga|pepino|verdura|ensalada|alcachofa|puerro|col |cebolla|champi/, min: 3, tip: 'al menos 2 raciones al día, una en crudo', sug: [['Brócoli', '2 ud'], ['Espinacas frescas', '1 bolsa'], ['Tomates', '1 kg'], ['Zanahorias', '1 kg']] },
+    { k: 'Legumbres', re: /lenteja|garbanzo|alubia|judia blanca|judias blancas|frijol|soja|guisante|habas|hummus/, min: 1, tip: '3-4 veces por semana', sug: [['Lentejas', '1 kg'], ['Garbanzos cocidos en bote', '2 bote']] },
+    !veg && { k: 'Pescado', re: /merluza|salmon|atun|bacalao|sardin|caballa|boqueron|dorada|lubina|pescado|gamba|mejillon|calamar/, min: 1, skip: /pescado|marisco/.test(alg), tip: '3-4 veces por semana, alguna de pescado azul', sug: [['Salmón o caballa', `${ppl * 150} g`], ['Merluza', `${ppl * 200} g`]] },
+    !vegan && { k: 'Huevos', re: /huevo/, min: 1, skip: /huevo/.test(alg), tip: '3-4 a la semana', sug: [['Huevos', '1 docena']] },
+    !vegan && { k: 'Lácteos', re: /leche|yogur|queso|kefir/, min: 1, tip: '2-3 raciones al día', sug: noLact ? [['Leche sin lactosa', `${ppl * 2} l`], ['Yogures sin lactosa', `${ppl * 4} ud`]] : [['Yogures naturales', `${ppl * 4} ud`], ['Leche', `${ppl * 2} l`]] },
+    vegan && { k: 'Bebida vegetal y tofu', re: /bebida de soja|bebida vegetal|tofu|tempeh|seitan|yogur de soja/, min: 1, tip: 'para el calcio y la proteína', sug: [['Bebida de soja enriquecida en calcio', '2 l'], ['Tofu', '1 paquete']] },
+    { k: 'Cereales integrales', re: /integral|avena|quinoa|centeno|espelta/, min: 1, tip: 'mejor integrales: pan, arroz, pasta, avena', sug: [['Pan integral', '1 ud'], ['Copos de avena', '1 paquete'], ['Arroz integral', '1 kg']] },
+    { k: 'Frutos secos', re: /almendra|nuez|nueces|avellana|pistacho|anacardo|frutos secos/, min: 1, skip: /frutos secos|nuez|nueces|almendra/.test(alg), tip: 'un puñado 3-7 veces por semana, naturales', sug: [['Nueces o almendras naturales', '200 g']] },
+    { k: 'Aceite de oliva', re: /aceite de oliva|aove/, min: 1, tip: 'para cocinar y aliñar', sug: [['Aceite de oliva virgen extra', '1 l']] },
+  ].filter(g => g && !g.skip);
+  const rows = [], ok = [];
+  for (const g of G) {
+    const n = new Set(have.filter(h => g.re.test(' ' + h + ' '))).size;
+    if (n >= g.min) { ok.push(g.k); continue; }
+    for (const [name, qty] of g.sug) if (!(s.dislikes && norm(s.dislikes).includes(norm(name).split(' ')[0]))) rows.push({ g: g.k, tip: g.tip, name, qty, on: true });
+  }
+  if (!rows.length) return openSheet(`<h2>Dieta equilibrada</h2><p>👍 Con lo que hay en la despensa, en la lista y en el menú, tenéis todos los grupos cubiertos: ${esc(ok.join(', ').toLowerCase())}.</p><div class="actions"><button class="btn primary" onclick="closeSheet()">Genial</button></div>`);
+  const groups = [...new Set(rows.map(r => r.g))];
+  const b = openSheet(`<h2>Dieta equilibrada</h2><p class="soft">Según lo que ya tenéis en la despensa, la lista y el menú, para ${ppl} ${ppl === 1 ? 'persona' : 'personas'} y una semana, falta:</p>
+    ${groups.map(g => { const t = rows.find(r => r.g === g).tip; return `<div class="group"><span>${esc(g)}</span></div><p class="soft" style="font-size:13px;margin:-2px 2px 6px">${esc(t)}</p>
+      <div class="items bal">${rows.map((r, k) => r.g === g ? `<div class="item done" data-k="${k}"><button class="tick" data-t></button><span class="name">${esc(r.name)}</span><span class="qty">${esc(r.qty)}</span></div>` : '').join('')}</div>`; }).join('')}
+    ${ok.length ? `<p class="soft" style="font-size:13px;margin-top:12px">✓ Ya cubierto: ${esc(ok.join(', ').toLowerCase())}.</p>` : ''}
+    <p class="soft" style="font-size:12px">Son pautas generales de alimentación saludable${s.allergies ? ', sin lo que tenéis apuntado como alergia' : ''}. No sustituyen el consejo de un profesional.</p>
+    <div class="actions"><button class="btn accent" id="bOk">Añadir a ${esc(listLabel(curList))}</button></div>`);
+  b.querySelectorAll('.item[data-k]').forEach(el => el.querySelector('[data-t]').onclick = () => { const r = rows[el.dataset.k]; r.on = !r.on; el.classList.toggle('done', r.on); });
+  b.querySelector('#bOk').onclick = async () => {
+    const add = rows.filter(r => r.on).map(r => ({ id: uid(), kind: 'shop', name: r.name, qty: r.qty, section: guessSection(r.name), done: false, deleted: false, source: 'mano', list: curList }));
+    closeSheet(); if (!add.length) return;
+    await saveItems(add); render(); toast(`${add.length} ${add.length === 1 ? 'producto añadido' : 'productos añadidos'} a la lista`);
+  };
 }
 
 // ------------------------------------------------------------------ CAMBIAR UN PLATO (colaborativo)
@@ -1057,7 +1137,7 @@ function renderList() {
       return `<button class="pick ${n === curList ? 'on' : ''}" data-l="${esc(n)}">${esc(listLabel(n))}${c ? ` · ${c}` : ''}</button>`; }).join('')}
       <button class="pick" id="newList">＋ Nueva lista</button>${curList ? '<button class="pick" id="listOpts">⋯</button>' : ''}</div>
     <form class="addrow" id="addShop"><input id="shopIn" data-voice="shop" placeholder="Añadir a ${esc(listLabel(curList))}: leche, 6 huevos…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>
-    <div class="toolbar">${shop.length ? '<button class="btn sm ghost" id="shareList">Compartir</button>' : ''}${done.length ? `<button class="btn sm ghost" id="toPantry">Pasar comprados a la despensa (${done.length})</button>` : ''}${menu && !curList ? '<button class="btn sm ghost" id="rebuild">Rehacer desde el menú</button>' : ''}</div>`;
+    <div class="toolbar"><button class="btn sm accent" id="balanced">🥗 Dieta equilibrada</button>${shop.length ? '<button class="btn sm ghost" id="shareList">Compartir</button>' : ''}${done.length ? `<button class="btn sm ghost" id="toPantry">Pasar comprados a la despensa (${done.length})</button>` : ''}${menu && !curList ? '<button class="btn sm ghost" id="rebuild">Rehacer desde el menú</button>' : ''}</div>`;
   if (!shop.length) html += `<div class="empty"><b>La lista está vacía</b>${!curList && menu ? 'Pulsa «Rehacer desde el menú» o añade cosas a mano.' : curList ? 'Añade lo que quieras comprar aquí.' : 'Cuando prepares un menú, aquí aparecerá todo lo que hay que comprar.'}</div>`;
   const groups = SECTIONS.map(s => [s, pend.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s)]).filter(g => g[1].length);
   for (const [s, list] of groups) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(itemRow).join('')}</div>`;
@@ -1066,6 +1146,7 @@ function renderList() {
   bindItems(v);
   v.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { curList = b.dataset.l; store.set('list', curList); renderList(); });
   $('newList').onclick = () => listNameSheet();
+  $('balanced').onclick = balancedSheet;
   if ($('listOpts')) $('listOpts').onclick = () => {
     const b = openSheet(`<h2>${esc(curList)}</h2><div class="actions"><button class="btn ghost" id="lRen">Renombrar</button><button class="btn accent" id="lDel">Borrar lista</button></div>`);
     b.querySelector('#lRen').onclick = () => listNameSheet(curList);
@@ -1123,7 +1204,10 @@ function bindItems(root) {
 }
 function guessSection(name) {
   const n = norm(name);
-  const rules = [['Fruta y verdura', /tomat|lechug|cebol|ajo|patat|zanahor|pimient|calabac|berenj|manzan|platan|naranj|limon|fresa|uva|pera|kiwi|espinac|brocol|coliflor|puerro|pepino|aguacat|champi|seta|judia verde|fruta|verdura|perejil|cilantro|albahaca/],
+  const rules = [['Platos cocinados congelados', /taper|tupper|cocinad|sobras|(lasana|croqueta|canelon|guiso|estofado|albondiga|cocido|lenteja|potaje|caldo|sopa|pure|crema).*congelad|congelad.*(lasana|croqueta|canelon|guiso|estofado|albondiga|cocido|lenteja|potaje|caldo|sopa|pure|crema)/],
+    ['Comida preparada en bote', /(en|de) bote|en conserva|garbanzos cocidos|lentejas cocidas|alubias cocidas|judias cocidas|fabada|pisto|tomate frito|conserva|enlatad|lata de/],
+    ['Snacks', /patatas fritas|chips|snack|galleta|chocolate|bombon|palomitas|barrita|frutos secos|almendra|nuez|nueces|cacahuete|pistacho|anacardo|pipas|gominola|chuche|aceituna|nachos|regaliz|turron|polvoron/],
+    ['Fruta y verdura', /tomat|lechug|cebol|ajo|patat|zanahor|pimient|calabac|berenj|manzan|platan|naranj|limon|fresa|uva|pera|kiwi|espinac|brocol|coliflor|puerro|pepino|aguacat|champi|seta|judia verde|fruta|verdura|perejil|cilantro|albahaca/],
     ['Carne', /pollo|ternera|cerdo|lomo|chuleta|carne|pavo|cordero|hamburg|salchich|bacon|jamon|chorizo|costilla|solomillo/],
     ['Pescado', /merluza|salmon|atun|bacalao|gamba|langostin|pescado|sardin|boqueron|calamar|sepia|mejillon|almeja|dorada|lubina|pulpo/],
     ['Lácteos y huevos', /leche|yogur|queso|huevo|nata|mantequilla|kefir/],
@@ -1150,11 +1234,13 @@ function renderPantry() {
       <input id="panIn" data-voice="pantry" placeholder="Escribe o pulsa 🎤 y dilo" maxlength="120" autocomplete="off">
       <div class="addrow" style="margin:8px 0 0"><input id="panQ" inputmode="decimal" placeholder="Cantidad" style="flex:0 0 96px">
         <select id="panU" style="flex:0 0 112px">${UNITS.map(u => `<option ${u === 'ud' ? 'selected' : ''}>${u}</option>`).join('')}</select>
-        <button class="btn primary" style="flex:1">Añadir</button></div></form>`;
+        <button class="btn primary" style="flex:1">Añadir</button></div>
+      <input id="panNote" data-voice placeholder="Nota (opcional): caduca el viernes, es para la tarta…" maxlength="200" style="margin-top:8px"></form>`;
+  if (pan.length > 3) html += `<input id="panSearch" type="search" placeholder="🔍 Buscar en la despensa" autocomplete="off" style="margin-bottom:4px">`;
   if (!pan.length) html += `<div class="empty"><b>No hay nada apuntado</b>Haz una foto al ticket al volver del súper o apunta lo que tengas en la nevera.</div>`;
   if (pan.length) html += `<p class="soft" style="font-size:13px;margin:4px 2px 0">Arrastra con ⠿ para cambiar de sección · toca un producto para editarlo o añadir una nota</p>`;
   for (const s of SECTIONS) {
-    const list = pan.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s);
+    const list = pan.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s).sort((a, b) => nice(a.name).localeCompare(nice(b.name), 'es', { sensitivity: 'base' }));
     if (!pan.length) break;
     html += `<div class="sec ${list.length ? '' : 'empty-sec'}" data-sec="${esc(s)}"><div class="group"><span>${esc(s)}</span><span>${list.length || ''}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="handle" aria-label="Arrastrar ${esc(i.name)}">⠿</span><span class="name" data-edit style="cursor:pointer">${esc(nice(i.name))}${i.note ? `<small class="note">📝 ${esc(i.note)}</small>` : ''}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('') || '<div class="drop-hint">Suelta aquí</div>'}</div></div>`;
   }
@@ -1163,15 +1249,28 @@ function renderPantry() {
   bindItems($('view'));
   $('addPan').onsubmit = e => {
     e.preventDefault();
-    const q = $('panQ').value.trim(), u = $('panU').value, t = $('panIn').value.trim(); if (!t) return;
-    $('panIn').value = ''; $('panQ').value = ''; $('panIn').focus();
-    if (q) saveItems([{ id: uid(), kind: 'pantry', name: t, qty: `${q.replace('.', ',')} ${u}`, section: guessSection(t), done: false, deleted: false, source: 'mano', list: '' }]).then(render);
-    else addManual('pantry', t);
+    const q = $('panQ').value.trim(), u = $('panU').value, t = $('panIn').value.trim(), note = $('panNote').value.trim(); if (!t) return;
+    $('panIn').value = ''; $('panQ').value = ''; $('panNote').value = ''; $('panIn').focus();
+    if (q || note) {
+      let name = t, qty = q ? `${q.replace('.', ',')} ${u}` : '';
+      if (!q) { const p = parseSpoken(t)[0]; if (p) { name = p.name; qty = p.qty; } }
+      saveItems([{ id: uid(), kind: 'pantry', name, qty, note, section: guessSection(name), done: false, deleted: false, source: 'mano', list: '' }]).then(render);
+    } else addManual('pantry', t);
   };
   document.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => editPantry(items.find(x => x.id === el.closest('.item').dataset.id)));
   document.querySelectorAll('#view .handle').forEach(h => h.addEventListener('pointerdown', startDrag));
   $('ticketBtn').onclick = () => $('ticketInput').click();
   if ($('useNow')) $('useNow').onclick = wizard;
+  const sIn = $('panSearch');
+  if (sIn) sIn.oninput = () => {
+    const qq = norm(sIn.value);
+    document.querySelectorAll('#view .sec').forEach(sec => {
+      let n = 0;
+      sec.querySelectorAll('.item[data-id]').forEach(row => { const ok = !qq || norm(row.textContent).includes(qq); row.style.display = ok ? '' : 'none'; if (ok) n++; });
+      sec.style.display = qq && !n ? 'none' : '';
+    });
+  };
+  if (sIn && sIn.value) sIn.oninput();
   if ($('emptyPan')) $('emptyPan').onclick = () => confirmSheet('¿Vaciar la despensa?', 'Se borra todo lo apuntado, para todo el hogar.', 'Vaciar', async () => { await saveItems(pan.map(i => ({ ...i, deleted: true }))); render(); });
 }
 // Arrastrar productos de una sección a otra (dedo o ratón)
