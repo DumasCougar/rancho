@@ -47,6 +47,7 @@ const RECIPE_SHAPE = `{
   "cuisine": "tipo de cocina",
   "time_min": 30,
   "difficulty": "fácil | media | elaborada",
+  "appliances": ["aparatos que usa, de la lista de los que tienen; vacío si solo placa"],
   "servings": 2,
   "kcal": 520, "protein": 32, "carbs": 45, "fat": 18,
   "ingredients": [{"name": "pechuga de pollo", "qty": 300, "unit": "g", "section": "Carne"}],
@@ -68,6 +69,12 @@ function rules(p: any) {
   if (p.allergies) lines.push(`ALERGIAS E INTOLERANCIAS (prohibido usar, ni trazas evidentes): ${p.allergies}.`);
   if (p.dislikes) lines.push(`No incluir (no les gusta): ${p.dislikes}.`);
   if (p.diet) lines.push(`Tipo de alimentación: ${p.diet}.`);
+  if (Array.isArray(p.appliances)) {
+    const ap = p.appliances.map((a: unknown) => clean(a, 40)).filter(Boolean).slice(0, 15);
+    lines.push(ap.length
+      ? `Aparatos de cocina que tienen (además de placa o fuegos): ${ap.join(", ")}. Usa SOLO estos y la placa; no propongas otros (si no tienen horno, nada de horno). Aprovéchalos cuando venga bien y di en "appliances" cuáles usa cada receta.`
+      : `Solo tienen placa o fuegos: nada de horno, microondas ni otros aparatos.`);
+  }
   return lines.join("\n");
 }
 

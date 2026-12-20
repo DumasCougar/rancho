@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.1.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -18,6 +18,8 @@ const DAYN = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', '
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['cena', 'Cena']];
 const CUISINES = ['Mediterránea', 'Casera española', 'De cuchara', 'Rápida', 'Ligera', 'Proteica', 'Vegetariana', 'Italiana', 'Asiática', 'Mexicana', 'Para niños', 'Low cost'];
+const APPLIANCES = ['Horno', 'Microondas', 'Freidora de aire', 'Robot de cocina (tipo Thermomix)', 'Olla exprés', 'Olla lenta', 'Plancha o grill', 'Batidora', 'Wok', 'Barbacoa', 'Panificadora', 'Sandwichera'];
+const AVANZADA_URL = 'https://dumascougar.github.io/senda-web/';
 const DIETS = ['Omnívora', 'Pescetariana', 'Vegetariana', 'Vegana', 'Sin gluten', 'Sin lactosa'];
 const isoDay = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const todayIso = () => isoDay(new Date());
@@ -84,7 +86,7 @@ function loadCache() {
   const c = store.get(cacheKey(), null);
   if (c) ({ members, menu, items, recipes, proposals } = c);
 }
-const settings = () => Object.assign({ people: 2, meals: ['comida', 'cena'], cuisines: ['Mediterránea', 'Casera española'], diet: 'Omnívora', allergies: '', dislikes: '' }, hh?.settings || {});
+const settings = () => Object.assign({ people: 2, meals: ['comida', 'cena'], cuisines: ['Mediterránea', 'Casera española'], diet: 'Omnívora', allergies: '', dislikes: '', appliances: ['Horno', 'Microondas'] }, hh?.settings || {});
 const myName = () => me?.name || (session?.user?.email || '').split('@')[0];
 const initials = s => (String(s || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase();
 
@@ -168,7 +170,11 @@ $('loginForm').addEventListener('submit', async e => {
   try {
     saveSession(await db.login($('lEmail').value.trim(), $('lPass').value));
     me = await db.rpc('rancho_me'); store.set('me', me);
-    if (!me || !me.ok) logout('Tu cuenta no tiene acceso a Rancho. Pídelo abajo.');
+    if (!me || !me.ok) {
+      const st = await db.rpc('apps_status').catch(() => null);
+      if (st && st.avanzada && !st.rancho_suspendido) { $('lPass').value = ''; offerRancho(); }
+      else logout(st && st.rancho_suspendido ? 'Tu acceso a Rancho está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso a Rancho. Pídelo abajo.');
+    }
     else { $('lPass').value = ''; await start(); toast(`Hola${me.name ? ', ' + me.name : ''} 👋`); }
   } catch (err) {
     $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
@@ -176,6 +182,23 @@ $('loginForm').addEventListener('submit', async e => {
   }
   btn.disabled = false; btn.textContent = 'Entrar';
 });
+// Quien ya usa Avanzada puede activarse Rancho con un botón
+function offerRancho() {
+  const b = openSheet(`<h2>¡Ya tienes Avanzada!</h2><p>Con tu misma cuenta puedes usar también <b>Rancho</b>: menús de la semana, recetas y lista de la compra sin pensar.</p>
+    <div class="actions"><button class="btn accent" id="oYes">Activar Rancho</button><button class="btn ghost" id="oNo">Ahora no</button></div>`, () => { if (!me?.ok) logout(); });
+  b.querySelector('#oNo').onclick = closeSheet;
+  b.querySelector('#oYes').onclick = async () => {
+    try { await db.rpc('rancho_self_join'); me = await db.rpc('rancho_me'); store.set('me', me); sheetClose = null; closeSheet(); await start(); toast('¡Bienvenido a Rancho! 🍽'); }
+    catch (err) { toast(errMsg(err), 6000); }
+  };
+}
+async function openAvanzada() {
+  try {
+    const st = await db.rpc('apps_status');
+    if (!st.avanzada) await db.rpc('avanzada_self_join');
+    open(AVANZADA_URL, '_blank', 'noopener');
+  } catch (err) { toast(errMsg(err), 6000); }
+}
 function askMode(on) {
   $('loginForm').hidden = on; $('askForm').hidden = !on; $('askDone').hidden = true; $('aMsg').textContent = '';
   if (on) { if (!$('aEmail').value) $('aEmail').value = $('lEmail').value.trim(); setTimeout(() => $('aName').focus(), 50); }
@@ -407,7 +430,7 @@ function wizard() {
     </div>
     <label for="wNotes">Algo más (opcional)</label>
     <textarea id="wNotes" rows="2" placeholder="El jueves cenamos fuera, el sábado viene mi madre, quiero algo de horno…"></textarea>
-    <p class="soft" style="font-size:13px">${s.allergies || s.dislikes || s.diet !== 'Omnívora' ? `Se tendrá en cuenta: ${esc([s.diet !== 'Omnívora' ? s.diet : '', s.allergies ? 'alergias: ' + s.allergies : '', s.dislikes ? 'sin ' + s.dislikes : ''].filter(Boolean).join(' · '))}. ` : ''}<button class="btn link" id="wPrefs" style="padding:0;min-height:0">Alergias y gustos del hogar</button></p>
+    <p class="soft" style="font-size:13px">Se tendrá en cuenta: ${esc([s.diet !== 'Omnívora' ? s.diet : '', s.allergies ? 'alergias: ' + s.allergies : '', s.dislikes ? 'sin ' + s.dislikes : '', (s.appliances || []).length ? 'aparatos: ' + s.appliances.join(', ') : 'solo placa o fuegos'].filter(Boolean).join(' · '))}. <button class="btn link" id="wPrefs" style="padding:0;min-height:0">Alergias y gustos del hogar</button></p>
     <div class="actions"><button class="btn accent" id="wGo">Preparar menú</button></div>`);
 
   const paint = () => {
@@ -454,7 +477,7 @@ function wizard() {
       action: 'menu', people: w.people, meals: mealOrder, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal,
       days: days.map(d => ({ date: d, label: dayLabel(d), time: w.time[d] })), leftovers: w.leftovers, batch: w.batch,
       pantry: w.usePantry ? pantryNames() : [], notes: w.notes, month: MONTHS[new Date().getMonth()],
-      diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes,
+      diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [],
       avoid: recipes.slice(0, 40).map(r => r.data?.name).filter(Boolean),
     };
     closeSheet(); busy(true, `${days.length} ${days.length === 1 ? 'día' : 'días'} · ${mealOrder.length * days.length} platos. Puede tardar uno o dos minutos.`);
@@ -532,7 +555,7 @@ function recipeSheet(r, slot) {
   const saved = recipes.find(x => x.id === r.id);
   let people = menu?.data?.params?.people && slot ? menu.data.params.people : r.servings;
   const b = openSheet(`<div class="rc"><div class="rc-top"><span class="kicker">${slot ? esc(`${slot.day.label || dayLabel(slot.day.date)} · ${mealName(slot.meal.meal)}`) : esc(r.cuisine || 'Receta')}</span>
-    <h2>${esc(r.name)}</h2><div class="meta">${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.difficulty ? `<span class="chip">${esc(r.difficulty)}</span>` : ''}${r.cuisine && slot ? `<span class="chip">${esc(r.cuisine)}</span>` : ''}</div></div>
+    <h2>${esc(r.name)}</h2><div class="meta">${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.difficulty ? `<span class="chip">${esc(r.difficulty)}</span>` : ''}${r.cuisine && slot ? `<span class="chip">${esc(r.cuisine)}</span>` : ''}${(r.appliances || []).map(a => `<span class="chip ok">${esc(a)}</span>`).join('')}</div></div>
     ${r.leftovers ? `<p class="tip" style="margin-top:14px">♻ ${esc(r.leftovers)}</p>` : ''}
     <div class="nutri"><div><b>${r.kcal || '–'}</b><span>kcal</span></div><div><b>${r.protein ?? '–'}g</b><span>proteína</span></div><div><b>${r.carbs ?? '–'}g</b><span>hidratos</span></div><div><b>${r.fat ?? '–'}g</b><span>grasas</span></div></div>
     <p class="soft" style="font-size:12px;margin:2px 0 0;text-align:center">Por ración, aproximado</p>
@@ -641,7 +664,7 @@ function swapSheet(slot) {
       const res = await db.ai({ action: 'swap', meal: mealName(slot.meal.meal).toLowerCase(), label: slot.day.label, current: r.name, people: p.people || r.servings,
         time: p.days?.find(d => d.date === slot.day.date)?.time || 'normal', cuisines: p.cuisines, reason: txt,
         avoid: menuSlots().map(x => x.meal.recipe?.name).filter(Boolean), pantry: pantryNames(),
-        diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, month: MONTHS[new Date().getMonth()] });
+        diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [], month: MONTHS[new Date().getMonth()] });
       busy(false); swapPreview(slot, fixRecipe(res.recipe, p.people), txt);
     } catch (err) { busy(false); toast(errMsg(err), 10000); }
   };
@@ -889,13 +912,15 @@ function householdSheet() {
 }
 function prefsSheet(first = false) {
   const s = settings();
-  const st = { meals: new Set(s.meals), cuisines: new Set(s.cuisines), diet: s.diet, people: s.people };
+  const st = { meals: new Set(s.meals), cuisines: new Set(s.cuisines), diet: s.diet, people: s.people, appliances: new Set(s.appliances || []) };
   const b = openSheet(`<h2>${first ? '¡Hogar creado! Cuéntame un poco' : 'Gustos del hogar'}</h2>
     <p class="soft">Se aplica a todos los menús de ${esc(hh.name)}.</p>
     <label>Personas que suelen comer</label><div class="stepper"><button id="ppM">−</button><b id="ppN"></b><button id="ppP">+</button></div>
     <label>Alimentación</label><div class="chips" id="pDiet">${DIETS.map(d => `<button class="pick" data-d="${d}">${d}</button>`).join('')}</div>
     <label for="pAll">Alergias e intolerancias</label><input id="pAll" value="${esc(s.allergies)}" placeholder="frutos secos, marisco…" maxlength="200">
     <label for="pDis">No nos gusta</label><input id="pDis" value="${esc(s.dislikes)}" placeholder="coliflor, hígado, picante…" maxlength="200">
+    <label>Aparatos que tenemos para cocinar</label><div class="chips" id="pApp">${APPLIANCES.map(a => `<button class="pick" data-a="${a}">${a}</button>`).join('')}</div>
+    <p class="soft" style="font-size:13px;margin:6px 0 0">Las recetas solo usarán lo que marques (y la placa o fuegos, que se dan por hecho).</p>
     <label>Comidas que solemos planificar</label><div class="chips" id="pMeals">${MEALS.map(([k, n]) => `<button class="pick" data-m="${k}">${n}</button>`).join('')}</div>
     <label>Cocina favorita</label><div class="chips" id="pCuis">${CUISINES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
     <div class="actions"><button class="btn primary" id="pOk">Guardar</button></div>`);
@@ -904,14 +929,16 @@ function prefsSheet(first = false) {
     b.querySelectorAll('#pDiet .pick').forEach(x => x.classList.toggle('on', x.dataset.d === st.diet));
     b.querySelectorAll('#pMeals .pick').forEach(x => x.classList.toggle('on', st.meals.has(x.dataset.m)));
     b.querySelectorAll('#pCuis .pick').forEach(x => x.classList.toggle('on', st.cuisines.has(x.dataset.c)));
+    b.querySelectorAll('#pApp .pick').forEach(x => x.classList.toggle('on', st.appliances.has(x.dataset.a)));
   };
+  b.querySelectorAll('#pApp .pick').forEach(x => x.onclick = () => { st.appliances.has(x.dataset.a) ? st.appliances.delete(x.dataset.a) : st.appliances.add(x.dataset.a); paint(); });
   b.querySelector('#ppM').onclick = () => { st.people = Math.max(1, st.people - 1); paint(); };
   b.querySelector('#ppP').onclick = () => { st.people = Math.min(12, st.people + 1); paint(); };
   b.querySelectorAll('#pDiet .pick').forEach(x => x.onclick = () => { st.diet = x.dataset.d; paint(); });
   b.querySelectorAll('#pMeals .pick').forEach(x => x.onclick = () => { st.meals.has(x.dataset.m) ? st.meals.delete(x.dataset.m) : st.meals.add(x.dataset.m); paint(); });
   b.querySelectorAll('#pCuis .pick').forEach(x => x.onclick = () => { st.cuisines.has(x.dataset.c) ? st.cuisines.delete(x.dataset.c) : st.cuisines.add(x.dataset.c); paint(); });
   b.querySelector('#pOk').onclick = async () => {
-    const ns = { ...hh.settings, people: st.people, diet: st.diet, allergies: b.querySelector('#pAll').value.trim(), dislikes: b.querySelector('#pDis').value.trim(), meals: [...st.meals], cuisines: [...st.cuisines] };
+    const ns = { ...hh.settings, people: st.people, diet: st.diet, allergies: b.querySelector('#pAll').value.trim(), dislikes: b.querySelector('#pDis').value.trim(), meals: [...st.meals], cuisines: [...st.cuisines], appliances: [...st.appliances] };
     try { await db.update('rancho_households', { id: hh.id }, { settings: ns }); hh.settings = ns; store.set('wizard', null); saveCache(); closeSheet(); toast('Guardado'); render(); }
     catch (err) { toast(errMsg(err)); }
   };
@@ -927,6 +954,7 @@ function accountSheet() {
     <div class="actions">
       ${!standalone ? `<button class="btn accent" id="inst">📲 Instalar Rancho en el móvil</button>` : ''}
       ${me?.admin ? '<button class="btn primary" id="admin">Usuarios y solicitudes</button>' : ''}
+      <button class="btn ghost" id="avz">🧭 Avanzada · rutas a pie y en 4x4</button>
       <button class="btn ghost" id="pass">Cambiar contraseña</button>
       <button class="btn ghost" id="out">Cerrar sesión</button>
     </div><p class="ver">Rancho versión ${APP_VERSION}${DEMO ? ' · DEMO' : ''}</p>`);
@@ -936,6 +964,12 @@ function accountSheet() {
       : '<p>En Android, desde <b>Chrome</b>:</p><ol><li>Pulsa el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li></ol>'}<p class="soft">Quedará con su icono, como una app más.</p>`);
   };
   if (b.querySelector('#admin')) b.querySelector('#admin').onclick = adminSheet;
+  b.querySelector('#avz').onclick = () => {
+    const s = openSheet(`<h2>Avanzada</h2><p>La app de rutas de la misma casa: caminos y pistas 4x4, mapas sin conexión, grabar recorridos y volver a casa con flecha.</p>
+      <p class="soft">Entras con esta misma cuenta. Si aún no la tienes activada, se activa al pulsar.</p>
+      <div class="actions"><button class="btn primary" id="avGo">Abrir Avanzada</button></div>`);
+    s.querySelector('#avGo').onclick = () => { closeSheet(); openAvanzada(); };
+  };
   b.querySelector('#pass').onclick = () => {
     const s = openSheet(`<h2>Cambiar contraseña</h2><label for="np">Nueva contraseña</label><input id="np" type="password" autocomplete="new-password" minlength="6"><div class="actions"><button class="btn primary" id="npOk">Guardar</button></div>`);
     s.querySelector('#npOk').onclick = async () => {

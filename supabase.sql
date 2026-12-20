@@ -321,3 +321,65 @@ grant execute on function public.rancho_ok(), public.rancho_me(), public.rancho_
 grant usage on schema public to service_role;
 grant select on public.profiles, public.rancho_access to service_role;
 grant select, insert, update on public.rancho_ai_usage to service_role;
+
+-- ============================================================================
+-- Puente Avanzada ↔ Rancho (v1.1.0)
+-- Quien tiene una de las dos apps puede activarse la otra con un botón.
+-- Si un administrador le suspendió en la otra app, no puede reactivarse solo.
+
+alter table public.profiles add column if not exists suspended boolean not null default false;
+-- Marca de suspensión en Avanzada: se pone sola cuando un administrador quita el acceso y se quita al devolverlo.
+create or replace function public.profiles_suspended_flag() returns trigger
+language plpgsql as $$
+begin
+  if old.approved and not new.approved then new.suspended := true; end if;
+  if not old.approved and new.approved then new.suspended := false; end if;
+  return new;
+end; $$;
+drop trigger if exists profiles_suspended_flag on public.profiles;
+create trigger profiles_suspended_flag before update of approved on public.profiles
+  for each row execute function public.profiles_suspended_flag();
+
+-- Qué apps tiene la persona que pregunta
+create or replace function public.apps_status() returns jsonb
+language sql security definer stable set search_path = public as $$
+  select jsonb_build_object(
+    'avanzada', coalesce((select approved from public.profiles where id = auth.uid()), false),
+    'avanzada_suspendida', coalesce((select suspended from public.profiles where id = auth.uid()), false),
+    'rancho', public.rancho_ok(),
+    'rancho_suspendido', exists (select 1 from public.rancho_access where user_id = auth.uid() and not approved));
+$$;
+
+-- Activarse Rancho teniendo Avanzada
+create or replace function public.rancho_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.rancho_ok() then return true; end if;
+  if exists (select 1 from public.rancho_access where user_id = auth.uid() and not approved) then
+    raise exception 'Tu acceso a Rancho está suspendido. Habla con el administrador.';
+  end if;
+  if not coalesce((select approved from public.profiles where id = auth.uid()), false) then
+    raise exception 'Necesitas una cuenta activa de Avanzada para activar Rancho.';
+  end if;
+  insert into public.rancho_access (user_id, approved) values (auth.uid(), true) on conflict (user_id) do nothing;
+  return true;
+end; $$;
+
+-- Activarse Avanzada teniendo Rancho
+create or replace function public.avanzada_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce((select approved from public.profiles where id = auth.uid()), false) then return true; end if;
+  if coalesce((select suspended from public.profiles where id = auth.uid()), false) then
+    raise exception 'Tu acceso a Avanzada está suspendido. Habla con el administrador.';
+  end if;
+  if not exists (select 1 from public.rancho_access where user_id = auth.uid() and approved) then
+    raise exception 'Necesitas una cuenta activa de Rancho para activar Avanzada.';
+  end if;
+  update public.profiles set approved = true where id = auth.uid();
+  return true;
+end; $$;
+
+revoke execute on function public.rancho_self_join() from anon;
+revoke execute on function public.avanzada_self_join() from anon;
+grant execute on function public.apps_status(), public.rancho_self_join(), public.avanzada_self_join() to authenticated;
