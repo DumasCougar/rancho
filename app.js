@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -1142,7 +1142,7 @@ function addDishSheet(di) {
 function menuOptions() {
   const b = openSheet(`<h2>${esc(menu.data.title || 'Menú')}</h2><div class="actions">
     <button class="btn ghost" id="moRen">✏️ Renombrar</button>
-    <button class="btn ghost" id="moOld">🗂 Menús anteriores</button>
+    <button class="btn ghost" id="moOld">🗂 Mis menús (guardados y anteriores)</button>
     <button class="btn accent" id="moDel">🗑 Borrar este menú</button></div>`);
   b.querySelector('#moRen').onclick = () => {
     const s = openSheet(`<h2>Renombrar menú</h2><input id="mrN" value="${esc(menu.data.title || '')}" maxlength="80"><div class="actions"><button class="btn primary" id="mrOk">Guardar</button></div>`);
@@ -1183,12 +1183,13 @@ async function oldMenus() {
   const gone = list.filter(m => !m.data?.saved && menuEnd(m) && menuEnd(m) < lim);
   if (gone.length) { gone.forEach(m => db.del('rancho_menus', { id: m.id }).catch(() => {})); list = list.filter(m => !gone.includes(m)); }
   list.sort((a, c) => (!!c.data?.saved - !!a.data?.saved) || (c.data?.days?.[0]?.date || menuEnd(c)).localeCompare(a.data?.days?.[0]?.date || menuEnd(a)));
+  if (menu?.data?.saved) list.unshift({ ...menu, current: true });
   const range = m => { const d = m.data?.days || []; return d.length ? `${dayLabel(d[0].date)} – ${dayLabel(d[d.length - 1].date)}` : ''; };
-  const b = openSheet(`<h2>Menús anteriores</h2><p class="soft" style="font-size:13px;margin-top:-4px">Los menús que guardas con 💾 se quedan siempre. El resto se guarda un mes y luego se borra solo para dejar sitio; las recetas se quedan en Recetas.</p>${list.length ? `<div class="items">${list.map(m => `<div class="item" data-m="${m.id}"><span class="name">${m.data?.saved ? '<span class="chip ok">💾 guardado</span><br>' : ''}<b>${esc(m.data?.saved?.name || m.data?.title || m.title || 'Menú')}</b><br><small class="soft">${esc(range(m))} · ${(m.data?.days || []).reduce((a, d) => a + (d.meals || []).length, 0)} platos</small></span>
-    <button class="btn sm ghost" data-use>Usar</button><button class="del" data-del aria-label="Borrar">×</button></div>`).join('')}</div>` : '<p class="empty">No hay menús anteriores.</p>'}`);
+  const b = openSheet(`<h2>Mis menús</h2><p class="soft" style="font-size:13px;margin-top:-4px">Los menús que guardas con 💾 se quedan siempre. El resto se guarda un mes y luego se borra solo para dejar sitio; las recetas se quedan en Recetas.</p>${list.length ? `<div class="items">${list.map(m => `<div class="item" data-m="${m.id}"><span class="name">${m.data?.saved || m.current ? `${m.data?.saved ? '<span class="chip ok">💾 guardado</span>' : ''}${m.current ? ' <span class="chip">en uso ahora</span>' : ''}<br>` : ''}<b>${esc(m.data?.saved?.name || m.data?.title || m.title || 'Menú')}</b><br><small class="soft">${esc(range(m))} · ${(m.data?.days || []).reduce((a, d) => a + (d.meals || []).length, 0)} platos</small></span>
+    <button class="btn sm ghost" data-use ${m.current ? 'hidden' : ''}>Usar</button><button class="del" data-del aria-label="Borrar" ${m.current ? 'hidden' : ''}>×</button></div>`).join('')}</div>` : '<p class="empty">Todavía no hay menús guardados ni anteriores.</p>'}`);
   b.querySelectorAll('[data-m]').forEach(el => {
     const m = list.find(x => x.id === el.dataset.m);
-    el.querySelector('[data-use]').onclick = () => confirmSheet('¿Volver a usar este menú?', 'Pasa a ser el menú actual del hogar. El menú actual queda en «Menús anteriores».', 'Usar este menú', async () => {
+    el.querySelector('[data-use]').onclick = () => confirmSheet('¿Volver a usar este menú?', 'Pasa a ser el menú actual del hogar. El menú actual queda en «Mis menús».', 'Usar este menú', async () => {
       try {
         if (menu) await db.update('rancho_menus', { id: menu.id }, { archived: true });
         const rows = await db.update('rancho_menus', { id: m.id }, { archived: false });
@@ -1494,7 +1495,7 @@ async function addMissing(slots) {
 // Guardar un menú: se queda en «Menús guardados» sin caducar (los demás se borran al mes)
 function saveMenuSheet() {
   const d = menu.data, def = d.saved?.name || `${d.title || 'Menú'}${d.days?.length ? ` (${dayLabel(d.days[0].date)})` : ''}`;
-  const b = openSheet(`<h2>${d.saved ? 'Menú guardado' : 'Guardar menú'}</h2><p class="soft">Los menús guardados no se borran nunca y los tienes en «⋯ Menú → Menús anteriores» para volver a usarlos.</p>
+  const b = openSheet(`<h2>${d.saved ? 'Menú guardado' : 'Guardar menú'}</h2><p class="soft">Los menús guardados no se borran nunca y los tienes en «⋯ Menú → Mis menús» para volver a usarlos.</p>
     <label for="svN">Nombre</label><input id="svN" maxlength="80" value="${esc(def)}">
     <div class="actions"><button class="btn primary" id="svOk">💾 ${d.saved ? 'Guardar cambios' : 'Guardar'}</button>${d.saved ? '<button class="btn link" id="svNo">Dejar de guardarlo</button>' : ''}</div>`);
   b.querySelector('#svOk').onclick = () => { const name = b.querySelector('#svN').value.trim() || def; editMenu(x => { x.saved = { name, at: todayIso() }; }, `Menú guardado: ${name}`); };
