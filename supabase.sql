@@ -408,3 +408,6 @@ create policy "rancho solo mi hogar" on public.rancho_purchases for all using (p
 drop trigger if exists rancho_purchases_touch on public.rancho_purchases;
 create trigger rancho_purchases_touch before insert or update on public.rancho_purchases for each row execute function public.rancho_touch();
 grant select, insert, update, delete on public.rancho_purchases to authenticated;
+
+-- Nota a mano en cada producto (v1.4.0)
+alter table public.rancho_items add column if not exists note text not null default '';

@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.4.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -282,7 +282,8 @@ async function flushQueue() {
   if (flushing) { await flushing.catch(() => {}); }
   if (!queue.length || !navigator.onLine) return;
   const sent = queue.slice();
-  flushing = db.upsert('rancho_items', sent.map(({ updated_at, ...r }) => r));
+  const KEYS = { household_id: '', id: '', kind: 'shop', name: '', qty: '', section: 'Otros', done: false, deleted: false, source: '', updated_by: '', list: '', note: '' };
+  flushing = db.upsert('rancho_items', sent.map(r => Object.fromEntries(Object.entries(KEYS).map(([k, d]) => [k, r[k] ?? d]))));
   try { await flushing; } finally { flushing = null; }
   queue = queue.filter(r => !sent.includes(r)); store.set('queue', queue);
 }
@@ -907,9 +908,11 @@ function renderPantry() {
         <select id="panU" style="flex:0 0 112px">${UNITS.map(u => `<option ${u === 'ud' ? 'selected' : ''}>${u}</option>`).join('')}</select>
         <button class="btn primary" style="flex:1">Añadir</button></div></form>`;
   if (!pan.length) html += `<div class="empty"><b>No hay nada apuntado</b>Haz una foto al ticket al volver del súper o apunta lo que tengas en la nevera.</div>`;
+  if (pan.length) html += `<p class="soft" style="font-size:13px;margin:4px 2px 0">Arrastra con ⠿ para cambiar de sección · toca un producto para editarlo o añadir una nota</p>`;
   for (const s of SECTIONS) {
     const list = pan.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s);
-    if (list.length) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="name" data-edit style="cursor:pointer">${esc(nice(i.name))}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('')}</div>`;
+    if (!pan.length) break;
+    html += `<div class="sec ${list.length ? '' : 'empty-sec'}" data-sec="${esc(s)}"><div class="group"><span>${esc(s)}</span><span>${list.length || ''}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="handle" aria-label="Arrastrar ${esc(i.name)}">⠿</span><span class="name" data-edit style="cursor:pointer">${esc(nice(i.name))}${i.note ? `<small class="note">📝 ${esc(i.note)}</small>` : ''}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('') || '<div class="drop-hint">Suelta aquí</div>'}</div></div>`;
   }
   if (pan.length) html += `<div class="toolbar" style="margin-top:14px"><button class="btn sm ghost" id="useNow">Preparar menú con esto</button><button class="btn sm link" id="emptyPan">Vaciar despensa</button></div>`;
   $('view').innerHTML = html;
@@ -921,9 +924,33 @@ function renderPantry() {
     else addManual('pantry', t);
   };
   document.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => editPantry(items.find(x => x.id === el.closest('.item').dataset.id)));
+  document.querySelectorAll('#view .handle').forEach(h => h.addEventListener('pointerdown', startDrag));
   $('ticketBtn').onclick = () => $('ticketInput').click();
   if ($('useNow')) $('useNow').onclick = wizard;
   if ($('emptyPan')) $('emptyPan').onclick = () => confirmSheet('¿Vaciar la despensa?', 'Se borra todo lo apuntado, para todo el hogar.', 'Vaciar', async () => { await saveItems(pan.map(i => ({ ...i, deleted: true }))); render(); });
+}
+// Arrastrar productos de una sección a otra (dedo o ratón)
+function startDrag(e) {
+  const row = e.target.closest('.item'), it = items.find(x => x.id === row.dataset.id); if (!it) return;
+  e.preventDefault();
+  const view = $('view'), r = row.getBoundingClientRect();
+  const ghost = row.cloneNode(true); ghost.className = 'item ghost';
+  Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+  document.body.appendChild(ghost); row.classList.add('lifted'); view.classList.add('dragging');
+  const dy = e.clientY - r.top; let over = null, scrollT = null, lastY = e.clientY;
+  const at = y => { ghost.style.top = (y - dy) + 'px';
+    const el = document.elementFromPoint(r.left + r.width / 2, y); const sec = el && el.closest('[data-sec]');
+    if (over && over !== sec) over.classList.remove('over'); over = sec; if (sec) sec.classList.add('over'); };
+  const edge = () => { const h = innerHeight; const v = lastY < 120 ? -12 : lastY > h - 140 ? 12 : 0; if (v) { scrollBy(0, v); at(lastY); } };
+  const move = ev => { lastY = ev.clientY; at(ev.clientY); };
+  const end = async () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); clearInterval(scrollT);
+    ghost.remove(); row.classList.remove('lifted'); view.classList.remove('dragging'); if (over) over.classList.remove('over');
+    const sec = over?.dataset.sec;
+    if (sec && sec !== it.section) { await saveItems([{ ...it, section: sec }]); render(); toast(`${nice(it.name)} → ${sec}`); }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  scrollT = setInterval(edge, 30); navigator.vibrate?.(15); at(e.clientY);
 }
 function editPantry(it) {
   if (!it) return;
@@ -933,11 +960,12 @@ function editPantry(it) {
     <label for="epN">Producto</label><input id="epN" value="${esc(nice(it.name))}" maxlength="80">
     <label>Cantidad</label><div class="addrow" style="margin:0"><input id="epQ" inputmode="decimal" value="${esc(n)}" placeholder="Cantidad" style="flex:1">
       <select id="epU" style="flex:0 0 130px">${[...new Set([...UNITS, unit])].map(x => `<option ${x === unit ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <label for="epNote">Nota</label><textarea id="epNote" rows="2" maxlength="200" placeholder="Caduca el viernes, es para la tarta, está en el congelador de abajo…">${esc(it.note || '')}</textarea>
     <label for="epS">Sección</label><select id="epS">${SECTIONS.map(x => `<option ${x === it.section ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <div class="actions"><button class="btn primary" id="epOk">Guardar</button><button class="btn ghost" id="epDel">Ya no queda</button></div>`);
   b.querySelector('#epOk').onclick = async () => {
     const q = b.querySelector('#epQ').value.trim();
-    closeSheet(); await saveItems([{ ...it, name: b.querySelector('#epN').value || it.name, qty: q ? `${q.replace('.', ',')} ${b.querySelector('#epU').value}` : '', section: b.querySelector('#epS').value }]); render();
+    closeSheet(); await saveItems([{ ...it, name: b.querySelector('#epN').value || it.name, qty: q ? `${q.replace('.', ',')} ${b.querySelector('#epU').value}` : '', section: b.querySelector('#epS').value, note: b.querySelector('#epNote').value.trim() }]); render();
   };
   b.querySelector('#epDel').onclick = async () => { closeSheet(); await saveItems([{ ...it, deleted: true }]); render(); };
 }
