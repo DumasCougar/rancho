@@ -246,3 +246,6 @@ input.price.big{width:120px!important;font-weight:700}
 .item.lifted{opacity:.35}
 .item.ghost{position:fixed;z-index:90;background:#fff;border:1.5px solid var(--paprika);border-radius:14px;box-shadow:0 10px 30px #0003;pointer-events:none}
 .dragging{user-select:none}
+
+.addday{margin-left:8px;width:28px;height:28px;border-radius:50%;background:var(--cream2);color:var(--navy);font-weight:800;font-size:16px;line-height:1;vertical-align:middle}
+.dayhead span{display:inline-flex;align-items:center}

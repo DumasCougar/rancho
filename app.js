@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -264,7 +264,7 @@ async function refresh(quiet = true) {
   } finally { refreshing = false; }
 }
 // Comprobar cambios de los demás cada poco mientras la app está a la vista
-setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine && $('sheet').hidden && $('cook').hidden) refresh(); }, 20000);
+setInterval(() => { const a = document.activeElement; if (document.visibilityState === 'visible' && navigator.onLine && $('sheet').hidden && $('cook').hidden && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.value)) refresh(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 addEventListener('online', () => refresh());
 
@@ -305,6 +305,16 @@ $('meBtn').onclick = accountSheet;
 $('hhBtn').onclick = () => hh ? householdSheet() : null;
 
 function render() {
+  // Conserva lo que se está escribiendo: las actualizaciones automáticas no deben borrar las casillas
+  const keep = [...$('view').querySelectorAll('input[id], textarea[id], select[id]')].map(el => ({ id: el.id, v: el.value, f: document.activeElement === el, s: el.selectionStart, e: el.selectionEnd }));
+  draw();
+  for (const k of keep) {
+    const el = document.getElementById(k.id); if (!el || !$('view').contains(el)) continue;
+    if (k.v && !el.value) el.value = k.v;
+    if (k.f) { el.focus({ preventScroll: true }); try { el.setSelectionRange(k.s, k.e); } catch {} }
+  }
+}
+function draw() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('hhName').textContent = hh ? hh.name + (members.length > 1 ? ` · ${members.length} personas` : '') : '';
   const pending = items.filter(i => i.kind === 'shop' && !i.done).length;
@@ -365,10 +375,11 @@ function renderMenu() {
   const open = proposals.length;
   let html = `${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
     <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}</div></div>
-    <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ghost" id="shareMenu">Compartir</button></div>`;
+    <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ghost" id="shareMenu">Compartir</button><button class="btn sm ghost" id="menuOpts">⋯ Menú</button></div>`;
   (d.days || []).forEach((day, di) => {
     const kcal = (day.meals || []).reduce((s, m) => s + (Number(m.recipe?.kcal) || 0), 0);
-    html += `<div class="dayhead ${day.date === today ? 'today' : ''}"><h3>${esc(day.label || dayLabel(day.date))}</h3>${kcal ? `<span>≈ ${kcal} kcal/persona</span>` : ''}</div>`;
+    html += `<div class="dayhead ${day.date === today ? 'today' : ''}"><h3>${esc(day.label || dayLabel(day.date))}</h3><span>${kcal ? `≈ ${kcal} kcal/persona` : ''}<button class="addday" data-add="${di}" aria-label="Añadir plato a ${esc(day.label || dayLabel(day.date))}">＋</button></span></div>`;
+    if (!(day.meals || []).length) html += `<p class="soft" style="font-size:14px;margin:0 2px 8px">Sin platos este día.</p>`;
     (day.meals || []).forEach((m, mi) => {
       const r = m.recipe || {}, key = di + '-' + mi, hasProp = proposals.some(p => p.slot === key);
       html += `<button class="dish" data-slot="${key}"><span class="meal">${esc(mealName(m.meal))}</span><span class="body">
@@ -381,6 +392,8 @@ function renderMenu() {
   v.innerHTML = html;
   $('gen').onclick = wizard;
   $('shareMenu').onclick = shareMenu;
+  $('menuOpts').onclick = menuOptions;
+  v.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addDishSheet(Number(b.dataset.add)));
   if ($('props')) $('props').onclick = proposalsSheet;
   v.querySelectorAll('.dish').forEach(b => b.onclick = () => { const s = menuSlots().find(x => x.key === b.dataset.slot); if (s) recipeSheet(s.meal.recipe, s); });
 }
@@ -574,7 +587,9 @@ function recipeSheet(r, slot) {
     ${r.source?.title || r.source?.url ? `<p class="src">Inspirada en: ${r.source.url && /^https?:\/\//.test(r.source.url) ? `<a href="${esc(r.source.url)}" target="_blank" rel="noopener">${esc(r.source.title || r.source.url)}</a>` : esc(r.source.title)}</p>` : ''}
     <div class="actions">
       <button class="btn accent" id="rCook">👨‍🍳 Modo cocina</button>
-      ${slot ? `<button class="btn ghost" id="rSwap">🔄 Cambiar este plato</button>` : ''}
+      ${slot ? `<button class="btn ghost" id="rSwap">🔄 Cambiar este plato</button>
+      <div class="row"><button class="btn ghost grow" id="rPick">📖 Otra de mis recetas</button><button class="btn ghost grow" id="rMove">↕ Mover de día</button></div>
+      <button class="btn link" id="rDel">Quitar este plato del menú</button>` : ''}
       <div class="row"><button class="btn ghost grow" id="rFav">${saved?.fav ? '♥ En favoritas' : '♡ Guardar en favoritas'}</button><button class="btn ghost grow" id="rShare">Compartir</button></div>
     </div></div>`);
   const paintIng = () => {
@@ -598,7 +613,13 @@ function recipeSheet(r, slot) {
       toast(fav ? 'Guardada en favoritas' : 'Quitada de favoritas');
     } catch (err) { toast(errMsg(err)); }
   };
-  if (slot) b.querySelector('#rSwap').onclick = () => swapSheet(slot);
+  if (slot) {
+    b.querySelector('#rSwap').onclick = () => swapSheet(slot);
+    b.querySelector('#rPick').onclick = () => pickRecipe(rec => editMenu(d => { d.days[slot.di].meals[slot.mi].recipe = rec; }, 'Plato cambiado'));
+    b.querySelector('#rMove').onclick = () => moveDish(slot);
+    b.querySelector('#rDel').onclick = () => confirmSheet('¿Quitar este plato?', `${r.name} sale del menú del ${slot.day.label || dayLabel(slot.day.date)} y de la lista de la compra.`, 'Quitar',
+      () => editMenu(d => { d.days[slot.di].meals.splice(slot.mi, 1); }, 'Plato quitado', true));
+  }
   paintIng();
 }
 
@@ -746,6 +767,124 @@ function swapPreview(slot, nr, why) {
     } catch (err) { toast(errMsg(err)); }
   };
   if (!alone) b.querySelector('#pNow').onclick = () => confirmSheet('¿Cambiar sin votar?', 'El plato se cambiará para todo el hogar ahora mismo.', 'Cambiar ya', apply, false);
+}
+// ---------- editar el menú a mano
+async function editMenu(fn, msg, structural = false) {
+  try {
+    const fresh = await db.select('rancho_menus', { id: menu.id });
+    if (fresh && fresh[0]) menu = fresh[0];
+    const data = structuredClone(menu.data); fn(data);
+    const rows = await db.update('rancho_menus', { id: menu.id }, { data, title: data.title || menu.title });
+    menu = rows?.[0] || { ...menu, data };
+    for (const d of data.days) for (const m of d.meals) if (m.recipe?.id && !recipes.some(x => x.id === m.recipe.id)) {
+      await db.upsert('rancho_recipes', [{ household_id: hh.id, id: m.recipe.id, data: m.recipe }]).catch(() => {}); recipes.unshift({ id: m.recipe.id, data: m.recipe, fav: false });
+    }
+    // al quitar o mover platos, las propuestas abiertas ya no apuntan al hueco correcto
+    if (structural && proposals.length) { for (const p of proposals) await db.update('rancho_proposals', { id: p.id }, { status: 'rejected' }).catch(() => {}); proposals = []; }
+    closeSheet(); await rebuildList(); saveCache(); render(); if (msg) toast(msg);
+  } catch (err) { toast(errMsg(err)); }
+}
+function pickRecipe(done, title = 'Elige una receta') {
+  let q = '', fav = false;
+  const b = openSheet(`<h2>${esc(title)}</h2><input id="prQ" type="search" placeholder="Buscar plato o ingrediente" style="margin-top:8px">
+    <div class="seg" style="margin-top:10px"><button data-f="all" class="on">Todas</button><button data-f="fav">♥ Favoritas</button></div><div id="prL"></div>`);
+  const paint = () => {
+    const list = recipes.filter(r => r.data?.name && (!fav || r.fav) && (!q || norm(r.data.name + ' ' + (r.data.ingredients || []).map(i => i.name).join(' ')).includes(norm(q))));
+    b.querySelector('#prL').innerHTML = list.slice(0, 80).map(r => `<button class="dish" data-id="${esc(r.id)}"><span class="body"><h4>${r.fav ? '♥ ' : ''}${esc(r.data.name)}</h4><span class="meta">${r.data.time_min ? `<span class="chip">⏱ ${r.data.time_min} min</span>` : ''}${r.data.kcal ? `<span class="chip">${r.data.kcal} kcal</span>` : ''}</span></span></button>`).join('')
+      || '<p class="empty">No hay recetas guardadas con eso.</p>';
+    b.querySelectorAll('#prL .dish').forEach(x => x.onclick = () => done(structuredClone(recipes.find(r => r.id === x.dataset.id).data)));
+  };
+  b.querySelector('#prQ').oninput = e => { q = e.target.value; paint(); };
+  b.querySelectorAll('.seg button').forEach(x => x.onclick = () => { fav = x.dataset.f === 'fav'; b.querySelectorAll('.seg button').forEach(y => y.classList.toggle('on', y === x)); paint(); });
+  paint();
+}
+function moveDish(slot) {
+  const days = menu.data.days;
+  const b = openSheet(`<h2>Mover «${esc(slot.meal.recipe.name)}»</h2><p class="soft">Elige el día y la comida. Si ya hay un plato ahí, se intercambian.</p>
+    <label>Día</label><div class="chips" id="mvD">${days.map((d, i) => `<button class="pick ${i === slot.di ? 'on' : ''}" data-d="${i}">${esc(d.label || dayLabel(d.date))}</button>`).join('')}</div>
+    <label>Comida</label><div class="chips" id="mvM">${MEALS.map(([k, n]) => `<button class="pick ${k === slot.meal.meal ? 'on' : ''}" data-m="${k}">${n}</button>`).join('')}</div>
+    <div class="actions"><button class="btn primary" id="mvOk">Mover</button></div>`);
+  let di = slot.di, meal = slot.meal.meal;
+  b.querySelectorAll('#mvD .pick').forEach(x => x.onclick = () => { di = Number(x.dataset.d); b.querySelectorAll('#mvD .pick').forEach(y => y.classList.toggle('on', y === x)); });
+  b.querySelectorAll('#mvM .pick').forEach(x => x.onclick = () => { meal = x.dataset.m; b.querySelectorAll('#mvM .pick').forEach(y => y.classList.toggle('on', y === x)); });
+  b.querySelector('#mvOk').onclick = () => {
+    if (di === slot.di && meal === slot.meal.meal) return closeSheet();
+    editMenu(d => {
+      const src = d.days[slot.di].meals[slot.mi], dst = d.days[di].meals.findIndex(m => m.meal === meal);
+      if (dst >= 0) { const other = d.days[di].meals[dst].recipe; d.days[di].meals[dst].recipe = src.recipe; src.recipe = other; }
+      else { d.days[slot.di].meals.splice(slot.mi, 1); d.days[di].meals.push({ meal, recipe: src.recipe }); }
+      d.days.forEach(x => x.meals.sort((a, b) => MEALS.findIndex(m => m[0] === a.meal) - MEALS.findIndex(m => m[0] === b.meal)));
+    }, 'Plato movido', true);
+  };
+}
+function addDishSheet(di) {
+  const day = menu.data.days[di], used = new Set((day.meals || []).map(m => m.meal));
+  let meal = MEALS.map(m => m[0]).find(m => !used.has(m)) || 'cena';
+  const b = openSheet(`<h2>Añadir plato · ${esc(day.label || dayLabel(day.date))}</h2>
+    <label>Comida</label><div class="chips" id="adM">${MEALS.map(([k, n]) => `<button class="pick ${k === meal ? 'on' : ''}" data-m="${k}">${n}${used.has(k) ? '<small>ya hay plato</small>' : ''}</button>`).join('')}</div>
+    <div class="actions"><button class="btn accent" id="adAI">✨ Que lo proponga Rancho</button><button class="btn ghost" id="adPick">📖 De mis recetas</button>
+      <label for="adTxt" style="margin-top:8px">O escríbelo tú</label><div class="addrow" style="margin:0"><input id="adTxt" placeholder="Pizza casera, sobras del cocido…" maxlength="80"><button class="btn primary" id="adOk">Añadir</button></div></div>`);
+  b.querySelectorAll('#adM .pick').forEach(x => x.onclick = () => { meal = x.dataset.m; b.querySelectorAll('#adM .pick').forEach(y => y.classList.toggle('on', y === x)); });
+  const put = rec => editMenu(d => {
+    const ms = d.days[di].meals, i = ms.findIndex(m => m.meal === meal);
+    if (i >= 0) ms[i].recipe = rec; else ms.push({ meal, recipe: rec });
+    ms.sort((a, b) => MEALS.findIndex(m => m[0] === a.meal) - MEALS.findIndex(m => m[0] === b.meal));
+  }, 'Plato añadido', true);
+  b.querySelector('#adPick').onclick = () => pickRecipe(put);
+  b.querySelector('#adOk').onclick = () => { const t = b.querySelector('#adTxt').value.trim(); if (!t) return toast('Escribe el plato'); put(fixRecipe({ name: nice(t), servings: menu.data.params?.people || 2, ingredients: [], steps: [], cuisine: 'A mano' })); };
+  b.querySelector('#adAI').onclick = async () => {
+    const s = settings(), p = menu.data.params || {};
+    closeSheet(); busy(true, 'Buscando un plato…');
+    try {
+      const res = await db.ai({ action: 'swap', meal: mealName(meal).toLowerCase(), label: day.label, current: '', reason: 'plato nuevo para ese hueco', people: p.people || 2,
+        time: p.days?.find(x => x.date === day.date)?.time || 'normal', cuisines: p.cuisines, avoid: menuSlots().map(x => x.meal.recipe?.name).filter(Boolean), pantry: pantryNames(),
+        diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [], month: MONTHS[new Date().getMonth()] });
+      busy(false); put(fixRecipe(res.recipe, p.people));
+    } catch (err) { busy(false); toast(errMsg(err), 8000); }
+  };
+}
+function menuOptions() {
+  const b = openSheet(`<h2>${esc(menu.data.title || 'Menú')}</h2><div class="actions">
+    <button class="btn ghost" id="moRen">✏️ Renombrar</button>
+    <button class="btn ghost" id="moOld">🗂 Menús anteriores</button>
+    <button class="btn accent" id="moDel">🗑 Borrar este menú</button></div>`);
+  b.querySelector('#moRen').onclick = () => {
+    const s = openSheet(`<h2>Renombrar menú</h2><input id="mrN" value="${esc(menu.data.title || '')}" maxlength="80"><div class="actions"><button class="btn primary" id="mrOk">Guardar</button></div>`);
+    s.querySelector('#mrOk').onclick = () => { const t = s.querySelector('#mrN').value.trim(); if (t) editMenu(d => { d.title = t; }, 'Menú renombrado'); };
+  };
+  b.querySelector('#moOld').onclick = oldMenus;
+  b.querySelector('#moDel').onclick = () => confirmSheet('¿Borrar este menú?', 'Se borra el menú para todo el hogar y salen de la lista de la compra los productos que venían de él (lo ya comprado y lo añadido a mano se queda). Las recetas siguen guardadas en Recetas.', 'Borrar menú', () => deleteMenu(menu));
+}
+async function deleteMenu(m) {
+  try {
+    await db.del('rancho_menus', { id: m.id });
+    if (menu && m.id === menu.id) {
+      const tag = 'menu:' + m.id;
+      await saveItems(items.filter(i => i.kind === 'shop' && i.source === tag && !i.done).map(i => ({ ...i, deleted: true })));
+      menu = null; proposals = [];
+    }
+    saveCache(); closeSheet(); render(); toast('Menú borrado');
+  } catch (err) { toast(errMsg(err)); }
+}
+async function oldMenus() {
+  let list = [];
+  try { list = await db.select('rancho_menus', { household_id: hh.id, archived: true }, '&order=created_at.desc&limit=50'); } catch (err) { return toast(errMsg(err)); }
+  const range = m => { const d = m.data?.days || []; return d.length ? `${dayLabel(d[0].date)} – ${dayLabel(d[d.length - 1].date)}` : ''; };
+  const b = openSheet(`<h2>Menús anteriores</h2>${list.length ? `<div class="items">${list.map(m => `<div class="item" data-m="${m.id}"><span class="name"><b>${esc(m.data?.title || m.title || 'Menú')}</b><br><small class="soft">${esc(range(m))} · ${(m.data?.days || []).reduce((a, d) => a + (d.meals || []).length, 0)} platos</small></span>
+    <button class="btn sm ghost" data-use>Usar</button><button class="del" data-del aria-label="Borrar">×</button></div>`).join('')}</div>` : '<p class="empty">No hay menús anteriores.</p>'}`);
+  b.querySelectorAll('[data-m]').forEach(el => {
+    const m = list.find(x => x.id === el.dataset.m);
+    el.querySelector('[data-use]').onclick = () => confirmSheet('¿Volver a usar este menú?', 'Pasa a ser el menú actual del hogar y se rehace la lista de la compra. El menú actual queda en «Menús anteriores».', 'Usar este menú', async () => {
+      try {
+        if (menu) await db.update('rancho_menus', { id: menu.id }, { archived: true });
+        const rows = await db.update('rancho_menus', { id: m.id }, { archived: false });
+        menu = rows?.[0] || { ...m, archived: false };
+        for (const p of proposals) await db.update('rancho_proposals', { id: p.id }, { status: 'rejected' }).catch(() => {});
+        proposals = []; await rebuildList(); saveCache(); tab = 'menu'; render(); toast('Menú recuperado');
+      } catch (err) { toast(errMsg(err)); }
+    }, false);
+    el.querySelector('[data-del]').onclick = () => confirmSheet('¿Borrar este menú?', 'Se borra para todo el hogar. Las recetas siguen guardadas.', 'Borrar', async () => { await deleteMenu(m); oldMenus(); });
+  });
 }
 async function applySwap(key, nr) {
   // recargar el menú por si alguien lo cambió mientras tanto
@@ -920,6 +1059,7 @@ function renderPantry() {
   $('addPan').onsubmit = e => {
     e.preventDefault();
     const q = $('panQ').value.trim(), u = $('panU').value, t = $('panIn').value.trim(); if (!t) return;
+    $('panIn').value = ''; $('panQ').value = ''; $('panIn').focus();
     if (q) saveItems([{ id: uid(), kind: 'pantry', name: t, qty: `${q.replace('.', ',')} ${u}`, section: guessSection(t), done: false, deleted: false, source: 'mano', list: '' }]).then(render);
     else addManual('pantry', t);
   };
