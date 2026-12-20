@@ -1,4 +1,4 @@
-// Rancho · función de IA (v1.0.0)
+// Rancho · función de IA (v1.0.1)
 // Supabase → Edge Functions → rancho-ai. Secretos necesarios: GEMINI_API_KEY (y opcional GEMINI_MODEL).
 // Acciones: "menu" (menú de varios días), "swap" (otro plato para un hueco), "ticket" (leer la foto de un ticket).
 // Solo la usan cuentas con acceso a Rancho, con un límite diario por persona para no gastar la clave.
@@ -12,7 +12,7 @@ function secretKey() {
 }
 const SERVICE = secretKey();
 const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-const MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+const MODELS = (Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest,gemini-2.5-flash,gemini-2.0-flash").split(",").map((m) => m.trim()).filter(Boolean);
 const DAILY = Number(Deno.env.get("RANCHO_DAILY_LIMIT") ?? "40");
 
 const cors = {
@@ -69,8 +69,9 @@ async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = 
   if (search) body.tools = [{ google_search: {} }];
   else body.generationConfig.responseMimeType = "application/json";
   let last = "";
-  for (let i = 0; i < 2; i++) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+  for (let i = 0; i < MODELS.length + 1; i++) {
+    const model = MODELS[Math.min(i, MODELS.length - 1)];
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },
       body: JSON.stringify(body),
@@ -78,11 +79,12 @@ async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = 
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       last = j?.error?.message || `Error ${r.status} de Gemini`;
-      if (r.status === 429 || r.status >= 500) { await new Promise((s) => setTimeout(s, 2500)); continue; }
+      console.error("gemini", model, r.status, last);
+      if (r.status === 404 || r.status === 429 || r.status >= 500) { await new Promise((s) => setTimeout(s, 1500)); continue; }
       throw new Error(last);
     }
     const text = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("");
-    try { return extractJson(text); } catch (e) { last = (e as Error).message; }
+    try { return extractJson(text); } catch (e) { last = (e as Error).message; console.error("json", model, text.slice(0, 300)); }
   }
   throw new Error(last.includes("quota") || last.includes("429") ? "La IA está saturada o se ha agotado la cuota gratuita de hoy. Prueba más tarde." : last);
 }
@@ -186,6 +188,7 @@ Deno.serve(async (req) => {
     await admin.from("rancho_ai_usage").upsert({ user_id: uid, day, n: n + 1 });
     return json({ ok: true, result: out, used: n + 1, limit: isAdmin ? null : DAILY });
   } catch (e) {
+    console.error("rancho-ai", (e as Error).message);
     return json({ error: (e as Error).message || "Error inesperado" }, 500);
   }
 });
