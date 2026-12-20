@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -457,13 +457,13 @@ function wizard() {
       diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes,
       avoid: recipes.slice(0, 40).map(r => r.data?.name).filter(Boolean),
     };
-    closeSheet(); busy(true, `${days.length} ${days.length === 1 ? 'día' : 'días'} · ${mealOrder.length * days.length} platos. Tarda menos de un minuto.`);
+    closeSheet(); busy(true, `${days.length} ${days.length === 1 ? 'día' : 'días'} · ${mealOrder.length * days.length} platos. Puede tardar uno o dos minutos.`);
     try {
       const res = await db.ai(payload);
       await saveNewMenu(res, payload);
       busy(false); tab = 'menu'; store.set('tab', tab); render(); scrollTo(0, 0);
       toast('¡Menú listo! Y la lista de la compra también 🛒');
-    } catch (err) { busy(false); toast(errMsg(err), 5000); }
+    } catch (err) { busy(false); toast(errMsg(err), 10000); }
   };
   paint();
 }
@@ -643,7 +643,7 @@ function swapSheet(slot) {
         avoid: menuSlots().map(x => x.meal.recipe?.name).filter(Boolean), pantry: pantryNames(),
         diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, month: MONTHS[new Date().getMonth()] });
       busy(false); swapPreview(slot, fixRecipe(res.recipe, p.people), txt);
-    } catch (err) { busy(false); toast(errMsg(err), 5000); }
+    } catch (err) { busy(false); toast(errMsg(err), 10000); }
   };
 }
 function swapPreview(slot, nr, why) {
@@ -810,7 +810,7 @@ $('ticketInput').onchange = async e => {
     busy(false);
     if (!res.items?.length) return toast(res.error || 'No he podido leer productos en esa foto. Prueba con más luz y el ticket estirado.', 5000);
     ticketReview(res);
-  } catch (err) { busy(false); toast(errMsg(err), 5000); }
+  } catch (err) { busy(false); toast(errMsg(err), 10000); }
 };
 function ticketReview(res) {
   const list = res.items.map(i => ({ ...i, on: true, section: SECTIONS.includes(i.section) ? i.section : guessSection(i.name) }));
