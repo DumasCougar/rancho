@@ -603,3 +603,30 @@ end; $$;
 revoke execute on function public.admin_people() from anon;
 revoke execute on function public.admin_block(uuid) from anon;
 grant execute on function public.admin_people(), public.admin_block(uuid) to authenticated;
+
+-- Ocultar usuarios en la lista del administrador (v1.7.2)
+alter table public.profiles add column if not exists admin_hidden boolean not null default false;
+drop function if exists public.admin_people();
+create or replace function public.admin_people()
+returns table (id uuid, email text, name text, admin boolean, avanzada boolean, rancho boolean, access_until timestamptz,
+  expired boolean, reviewed boolean, apps text[], dias int, last_seen timestamptz, created_at timestamptz, hidden boolean)
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  perform public.expire_trials();
+  return query select p.id, p.email::text, coalesce(p.name, ''), p.role = 'admin' and p.approved, p.approved,
+      exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved),
+      p.access_until, p.expired_apps is not null, p.trial_reviewed, p.expired_apps,
+      case when p.access_until is null then null else greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int end,
+      p.last_seen, p.created_at, p.admin_hidden
+    from public.profiles p order by (p.expired_apps is not null and not p.trial_reviewed) desc, p.created_at desc;
+end; $$;
+create or replace function public.admin_hide(uid uuid, p_hidden boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  update public.profiles set admin_hidden = p_hidden where id = uid;
+end; $$;
+revoke execute on function public.admin_people() from anon;
+revoke execute on function public.admin_hide(uuid, boolean) from anon;
+grant execute on function public.admin_people(), public.admin_hide(uuid, boolean) to authenticated;

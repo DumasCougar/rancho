@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -1479,6 +1479,7 @@ function accountSheet() {
   };
   b.querySelector('#out').onclick = () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout());
 }
+let showHidden = false;
 async function adminSheet() {
   let people = [], reqs = [];
   try { [people, reqs] = await Promise.all([db.rpc('admin_people'), db.select('rancho_requests', {}, '&order=created_at.asc')]); }
@@ -1493,13 +1494,16 @@ async function adminSheet() {
         <button class="btn sm ghost" data-a="30">＋30 días</button>
         ${u.access_until || u.expired ? '<button class="btn sm primary" data-a="inf">Para siempre</button>' : ''}
         ${u.expired ? (u.reviewed ? '' : '<button class="btn sm link" data-a="keep">Dejar bloqueado</button>') : '<button class="btn sm accent" data-a="block">Bloquear</button>'}
-        ${!u.expired && !u.rancho ? '<button class="btn sm ghost" data-a="rancho">Dar Rancho</button>' : ''}</div>`}</div>`; };
+        ${!u.expired && !u.rancho ? '<button class="btn sm ghost" data-a="rancho">Dar Rancho</button>' : ''}
+        <button class="btn sm link" data-a="${u.hidden ? 'show' : 'hide'}">${u.hidden ? '👁 Volver a mostrar' : 'Ocultar'}</button></div>`}</div>`; };
   const pend = people.filter(u => u.expired && !u.reviewed);
   const b = openSheet(`<h2>Usuarios</h2><p class="soft">${people.length} cuentas en Avanzada y Rancho. Las nuevas tienen 30 días de prueba.</p>
     ${reqs.length ? `<label>Solicitudes para Rancho (${reqs.length})</label><div class="box">${reqs.map(r => `<div class="person" data-r="${r.id}"><span class="grow"><b>${esc(r.name)}</b><br><span class="soft">${esc(r.email)}</span>${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
       <span class="row"><button class="btn sm primary" data-ok>Dar acceso</button><button class="btn sm ghost" data-no>×</button></span></div>`).join('')}</div>` : ''}
     ${pend.length ? `<label>Han terminado la prueba (${pend.length})</label>${pend.map(card).join('')}` : ''}
-    <label>Todos</label>${people.filter(u => !pend.includes(u)).map(card).join('')}
+    <label>Todos</label>${people.filter(u => !pend.includes(u) && !u.hidden).map(card).join('')}
+    ${people.some(u => u.hidden && !pend.includes(u)) ? `<button class="btn ghost wide" id="togHidden" style="margin-top:4px">${showHidden ? 'Esconder los ocultos' : `👁 Ver ocultos (${people.filter(u => u.hidden && !pend.includes(u)).length})`}</button>
+      ${showHidden ? `<label>Ocultos</label>${people.filter(u => u.hidden && !pend.includes(u)).map(card).join('')}` : ''}` : ''}
     <label>Nuevo usuario</label>
     <input id="nuName" placeholder="Nombre" maxlength="80"><input id="nuEmail" type="email" placeholder="Correo" style="margin-top:8px"><input id="nuPass" placeholder="Contraseña (si es nuevo)" style="margin-top:8px">
     <p class="soft" style="font-size:13px">Tendrá 30 días de prueba. Si ya tiene cuenta en Avanzada, solo se le da Rancho y entra con su contraseña de siempre.</p>
@@ -1518,10 +1522,13 @@ async function adminSheet() {
       if (a === '30') run(() => db.rpc('admin_extend', { uid: u.id, p_days: 30 }), `${who}: 30 días más ✓`);
       if (a === 'inf') run(() => db.rpc('admin_extend', { uid: u.id, p_days: null }), `${who}: sin límite ✓`);
       if (a === 'keep') run(() => db.rpc('admin_trial_dismiss', { uid: u.id }), `${who} se queda bloqueado`);
+      if (a === 'hide') run(() => db.rpc('admin_hide', { uid: u.id, p_hidden: true }), `${who} oculto. Lo verás en «Ver ocultos»`);
+      if (a === 'show') run(() => db.rpc('admin_hide', { uid: u.id, p_hidden: false }), `${who} vuelve a la lista`);
       if (a === 'rancho') run(() => db.rpc('rancho_admin_set', { uid: u.id, p_approved: true }), `${who} ya tiene Rancho ✓`);
       if (a === 'block') confirmSheet(`¿Bloquear a ${who}?`, 'No podrá entrar ni en Avanzada ni en Rancho hasta que le des 30 días más o acceso para siempre.', 'Bloquear', () => run(() => db.rpc('admin_block', { uid: u.id }), `${who} bloqueado`));
     });
   });
+  if (b.querySelector('#togHidden')) b.querySelector('#togHidden').onclick = () => { showHidden = !showHidden; adminSheet(); };
   b.querySelector('#nuOk').onclick = async () => {
     const name = b.querySelector('#nuName').value.trim(), email = b.querySelector('#nuEmail').value.trim(), pass = b.querySelector('#nuPass').value.trim();
     if (!email) return toast('Escribe el correo');

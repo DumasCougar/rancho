@@ -81,6 +81,7 @@ window.RanchoDemo = function () {
       if (fn === 'apps_status') return { avanzada: true, rancho: true, dias_prueba: null };
       if (fn === 'admin_trials') return T('demo_trials');
       if (fn === 'admin_people') return [{ id: ME.id, email: ME.email, name: ME.name, admin: true, avanzada: true, rancho: true, access_until: null, expired: false }, ...T('demo_trials').map(t => ({ ...t, avanzada: !t.expired, rancho: !t.expired, access_until: t.dias < 9000 ? 'x' : null }))];
+      if (fn === 'admin_hide') { const t = T('demo_trials').find(x => x.id === a.uid); if (t) t.hidden = a.p_hidden; save(); return; }
       if (fn === 'admin_block') { const t = T('demo_trials').find(x => x.id === a.uid); if (t) { t.expired = true; t.reviewed = true; } save(); return; }
       if (fn === 'admin_extend' || fn === 'admin_trial_dismiss') { const t = T('demo_trials').find(x => x.id === a.uid); if (t) { if (fn === 'admin_extend') { t.expired = false; t.dias = a.p_days || 9999; } else t.reviewed = true; } save(); return; }
       if (fn === 'rancho_me') return { ok: true, admin: true, name: ME.name, email: ME.email };
