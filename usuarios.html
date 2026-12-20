@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Usuarios · Avanzada y Rancho</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css?v=1.8.0">
+<style>
+  body{background:var(--paper)}
+  .ubar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(12px + var(--st)) 16px 12px;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .ubar h1{font-size:24px;color:var(--navy)}
+  .ubar small{display:block;color:var(--soft);font-size:13px}
+  .wrapu{max-width:720px;margin:0 auto;padding:14px 16px calc(40px + var(--sb))}
+  .ucard{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px;margin-bottom:8px}
+  .ucard .chip.adm{background:var(--navy);color:#fff}
+  .more{margin:8px 0 0 48px;padding-top:8px;border-top:1px dashed var(--line)}
+  .filters{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
+  .apps{display:flex;gap:14px;margin:6px 0 0}
+  .apps label{display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink);margin:0}
+</style>
+</head>
+<body>
+<div class="ubar"><div><h1>Usuarios</h1><small>Avanzada y Rancho · misma cuenta</small></div><button class="btn sm ghost" id="close">Cerrar</button></div>
+<div class="wrapu" id="root"><p class="soft">Cargando…</p></div>
+<div id="sheet" class="sheet" hidden><div class="sheet-card" role="dialog" aria-modal="true"><button class="x" id="sheetX" aria-label="Cerrar">×</button><div id="sheetBody"></div></div></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="usuarios.js?v=1.8.0"></script>
+</body>
+</html>

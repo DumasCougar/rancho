@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.8.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -1479,70 +1479,21 @@ function accountSheet() {
   };
   b.querySelector('#out').onclick = () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout());
 }
-let showHidden = false;
-async function adminSheet() {
-  let people = [], reqs = [];
-  try { [people, reqs] = await Promise.all([db.rpc('admin_people'), db.select('rancho_requests', {}, '&order=created_at.asc')]); }
-  catch (err) { return toast(errMsg(err)); }
-  trials = people.filter(p => p.access_until); 
-  const state = u => u.admin ? ['adm', 'Administrador'] : u.expired ? (u.reviewed ? ['warn', '⛔ Bloqueado'] : ['warn', '⏳ Prueba terminada']) : u.access_until ? ['', `Prueba · ${u.dias === 1 ? 'queda 1 día' : `quedan ${u.dias} días`}`] : ['ok', 'Sin límite'];
-  const appsOf = u => u.expired ? (u.apps || []) : [u.avanzada ? 'avanzada' : null, u.rancho ? 'rancho' : null].filter(Boolean);
-  const card = u => { const [cls, txt] = state(u); const ap = appsOf(u);
-    return `<div class="ucard" data-u="${u.id}"><div class="person" style="border:0;padding:0"><span class="avatar">${esc(initials(u.name || u.email))}</span><span class="grow"><b>${esc(u.name || u.email.split('@')[0])}</b>${u.id === session.user.id ? '<span class="tag">Tú</span>' : ''}<br><small class="soft">${esc(u.email)}</small></span></div>
-      <div class="meta" style="margin:8px 0 0 48px"><span class="chip ${cls}">${esc(txt)}</span><span class="chip ${ap.includes('avanzada') ? 'ok' : ''}">${ap.includes('avanzada') ? '✓' : '✗'} Avanzada</span><span class="chip ${ap.includes('rancho') ? 'ok' : ''}">${ap.includes('rancho') ? '✓' : '✗'} Rancho</span></div>
-      ${u.admin || u.id === session.user.id ? '' : `<div class="row wrap" style="margin:8px 0 0 48px">
-        <button class="btn sm ghost" data-a="30">＋30 días</button>
-        ${u.access_until || u.expired ? '<button class="btn sm primary" data-a="inf">Para siempre</button>' : ''}
-        ${u.expired ? (u.reviewed ? '' : '<button class="btn sm link" data-a="keep">Dejar bloqueado</button>') : '<button class="btn sm accent" data-a="block">Bloquear</button>'}
-        ${!u.expired && !u.rancho ? '<button class="btn sm ghost" data-a="rancho">Dar Rancho</button>' : ''}
-        <button class="btn sm link" data-a="${u.hidden ? 'show' : 'hide'}">${u.hidden ? '👁 Volver a mostrar' : 'Ocultar'}</button></div>`}</div>`; };
-  const pend = people.filter(u => u.expired && !u.reviewed);
-  const b = openSheet(`<h2>Usuarios</h2><p class="soft">${people.length} cuentas en Avanzada y Rancho. Las nuevas tienen 30 días de prueba.</p>
-    ${reqs.length ? `<label>Solicitudes para Rancho (${reqs.length})</label><div class="box">${reqs.map(r => `<div class="person" data-r="${r.id}"><span class="grow"><b>${esc(r.name)}</b><br><span class="soft">${esc(r.email)}</span>${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
-      <span class="row"><button class="btn sm primary" data-ok>Dar acceso</button><button class="btn sm ghost" data-no>×</button></span></div>`).join('')}</div>` : ''}
-    ${pend.length ? `<label>Han terminado la prueba (${pend.length})</label>${pend.map(card).join('')}` : ''}
-    <label>Todos</label>${people.filter(u => !pend.includes(u) && !u.hidden).map(card).join('')}
-    ${people.some(u => u.hidden && !pend.includes(u)) ? `<button class="btn ghost wide" id="togHidden" style="margin-top:4px">${showHidden ? 'Esconder los ocultos' : `👁 Ver ocultos (${people.filter(u => u.hidden && !pend.includes(u)).length})`}</button>
-      ${showHidden ? `<label>Ocultos</label>${people.filter(u => u.hidden && !pend.includes(u)).map(card).join('')}` : ''}` : ''}
-    <label>Nuevo usuario</label>
-    <input id="nuName" placeholder="Nombre" maxlength="80"><input id="nuEmail" type="email" placeholder="Correo" style="margin-top:8px"><input id="nuPass" placeholder="Contraseña (si es nuevo)" style="margin-top:8px">
-    <p class="soft" style="font-size:13px">Tendrá 30 días de prueba. Si ya tiene cuenta en Avanzada, solo se le da Rancho y entra con su contraseña de siempre.</p>
-    <button class="btn primary wide" id="nuOk">Crear y dar acceso</button>`);
-  const pw = () => Math.random().toString(36).slice(2, 6) + '-' + Math.random().toString(36).slice(2, 6);
-  b.querySelectorAll('[data-r]').forEach(el => {
-    const r = reqs.find(x => x.id === el.dataset.r);
-    el.querySelector('[data-ok]').onclick = () => { b.querySelector('#nuName').value = r.name; b.querySelector('#nuEmail').value = r.email; b.querySelector('#nuPass').value = pw(); b.querySelector('#nuName').scrollIntoView({ behavior: 'smooth', block: 'center' }); b.dataset.req = r.id; };
-    el.querySelector('[data-no]').onclick = async () => { try { await db.del('rancho_requests', { id: r.id }); adminSheet(); } catch (err) { toast(errMsg(err)); } };
-  });
-  b.querySelectorAll('.ucard').forEach(el => {
-    const u = people.find(x => x.id === el.dataset.u), who = u.name || u.email;
-    const run = async (fn, msg) => { try { await fn(); toast(msg); const y = b.closest('.sheet-card').scrollTop; await adminSheet(); $('sheet').querySelector('.sheet-card').scrollTop = y; } catch (err) { toast(errMsg(err)); } };
-    el.querySelectorAll('[data-a]').forEach(x => x.onclick = () => {
-      const a = x.dataset.a;
-      if (a === '30') run(() => db.rpc('admin_extend', { uid: u.id, p_days: 30 }), `${who}: 30 días más ✓`);
-      if (a === 'inf') run(() => db.rpc('admin_extend', { uid: u.id, p_days: null }), `${who}: sin límite ✓`);
-      if (a === 'keep') run(() => db.rpc('admin_trial_dismiss', { uid: u.id }), `${who} se queda bloqueado`);
-      if (a === 'hide') run(() => db.rpc('admin_hide', { uid: u.id, p_hidden: true }), `${who} oculto. Lo verás en «Ver ocultos»`);
-      if (a === 'show') run(() => db.rpc('admin_hide', { uid: u.id, p_hidden: false }), `${who} vuelve a la lista`);
-      if (a === 'rancho') run(() => db.rpc('rancho_admin_set', { uid: u.id, p_approved: true }), `${who} ya tiene Rancho ✓`);
-      if (a === 'block') confirmSheet(`¿Bloquear a ${who}?`, 'No podrá entrar ni en Avanzada ni en Rancho hasta que le des 30 días más o acceso para siempre.', 'Bloquear', () => run(() => db.rpc('admin_block', { uid: u.id }), `${who} bloqueado`));
-    });
-  });
-  if (b.querySelector('#togHidden')) b.querySelector('#togHidden').onclick = () => { showHidden = !showHidden; adminSheet(); };
-  b.querySelector('#nuOk').onclick = async () => {
-    const name = b.querySelector('#nuName').value.trim(), email = b.querySelector('#nuEmail').value.trim(), pass = b.querySelector('#nuPass').value.trim();
-    if (!email) return toast('Escribe el correo');
-    try {
-      await db.rpc('rancho_admin_create_user', { p_email: email, p_password: pass, p_name: name });
-      if (b.dataset.req) await db.del('rancho_requests', { id: b.dataset.req }).catch(() => {});
-      const msg = `¡Hola${name ? ' ' + name : ''}! Ya tienes acceso a Rancho, la app que te prepara los menús 🍽\n\nEntra en ${location.origin + location.pathname}\nCorreo: ${email}${pass ? '\nContraseña: ' + pass + '\n(Puedes cambiarla en Mi cuenta)' : '\nContraseña: la misma que usas en Avanzada'}`;
-      const s = openSheet(`<h2>Usuario listo</h2><p>Pásale estos datos:</p><pre style="white-space:pre-wrap;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px;font:15px/1.4 inherit">${esc(msg)}</pre>
-        <div class="actions"><button class="btn primary" id="sOk">Enviar</button><button class="btn ghost" id="sBack">Volver a usuarios</button></div>`);
-      s.querySelector('#sOk').onclick = () => share('Acceso a Rancho', msg);
-      s.querySelector('#sBack').onclick = adminSheet;
-    } catch (err) { toast(errMsg(err)); }
-  };
+// Panel de usuarios común con Avanzada (usuarios.html), a pantalla completa
+function adminSheet() {
+  closeSheet();
+  if (document.getElementById('usersFrame')) return;
+  const f = document.createElement('iframe');
+  f.id = 'usersFrame'; f.src = 'usuarios.html?app=rancho&v=' + APP_VERSION; f.title = 'Usuarios';
+  f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:95;background:var(--paper)';
+  document.body.appendChild(f); document.body.style.overflow = 'hidden';
 }
+addEventListener('message', async e => {
+  if (e.origin !== location.origin) return;
+  session = store.get('session', session);   // el panel puede haber renovado la sesión
+  if (e.data?.type === 'usuarios-close') { document.getElementById('usersFrame')?.remove(); document.body.style.overflow = ''; }
+  if (e.data?.type === 'usuarios-close' || e.data?.type === 'usuarios-changed') { try { trials = (await db.rpc('admin_trials')) || []; render(); } catch {} }
+});
 
 // ------------------------------------------------------------------ instalación y actualizaciones
 if ('serviceWorker' in navigator && !DEMO) {
