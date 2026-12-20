@@ -249,3 +249,11 @@ input.price.big{width:120px!important;font-weight:700}
 
 .addday{margin-left:8px;width:28px;height:28px;border-radius:50%;background:var(--cream2);color:var(--navy);font-weight:800;font-size:16px;line-height:1;vertical-align:middle}
 .dayhead span{display:inline-flex;align-items:center}
+
+/* dictado por voz */
+.vwrap{position:relative;display:block;flex:1;min-width:0}
+.vwrap>input,.vwrap>textarea{padding-right:48px!important}
+.vwrap .mic{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;font-size:18px;line-height:1;background:var(--cream2)}
+.vwrap.ta .mic{top:8px;transform:none}
+.vwrap .mic.on{background:var(--paprika);animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px #C8553D33}}

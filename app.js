@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -102,6 +102,7 @@ function toast(msg, ms = 2600, action) {
 let sheetClose = null;
 function openSheet(html, onClose) {
   $('sheetBody').innerHTML = html; $('sheet').hidden = false; sheetClose = onClose || null;
+  setTimeout(() => voiceify($('sheetBody')), 0);
   $('sheet').querySelector('.sheet-card').scrollTop = 0;
   document.body.style.overflow = 'hidden';
   return $('sheetBody');
@@ -150,6 +151,62 @@ function fmtQty(qty, unit, factor = 1) {
 function dayLabel(iso) {
   const d = new Date(iso + 'T12:00:00');
   return `${DAYN[d.getDay()]} ${d.getDate()}`;
+}
+
+// ------------------------------------------------------------------ voz (dictado)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NUMS = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, veinte: 20, veinticinco: 25, treinta: 30, cuarenta: 40, cincuenta: 50, cien: 100, ciento: 100, doscientos: 200, doscientas: 200, trescientos: 300, trescientas: 300, cuatrocientos: 400, quinientos: 500, quinientas: 500, mil: 1000, medio: 0.5, media: 0.5, cuarto: 0.25 };
+const UNIT_WORDS = [[/^(kilos?|kilogramos?|kg)$/, 'kg'], [/^(gramos?|gr|g)$/, 'g'], [/^(litros?|l)$/, 'l'], [/^(mililitros?|ml)$/, 'ml'], [/^(paquetes?)$/, 'paquete'], [/^(latas?)$/, 'lata'], [/^(botes?)$/, 'bote'], [/^(docenas?)$/, 'docena'], [/^(bolsas?)$/, 'bolsa'], [/^(manojos?)$/, 'manojo'], [/^(unidades?|piezas?)$/, 'ud']];
+/** «dos kilos de patatas, una docena de huevos y leche» → [{name, qty}] */
+function parseSpoken(text) {
+  let t = ' ' + String(text).toLocaleLowerCase('es-ES').replace(/\s+/g, ' ').replace(/[.;]/g, ',') + ' ';
+  t = t.replace(/ (\S+) (kilos?|litros?|docenas?) y medio /g, (m, n, u) => ` ${(NUMS[n] ?? parseFloat(n)) + 0.5} ${u} `)
+       .replace(/ kilo y medio /g, ' 1.5 kilos ').replace(/ litro y medio /g, ' 1.5 litros ').replace(/ medio kilo /g, ' 0.5 kilos ').replace(/ medio litro /g, ' 0.5 litros ').replace(/ cuarto (de )?kilo /g, ' 0.25 kilos ');
+  return t.split(/,| y | e | además | ademas | también | tambien /).map(x => x.trim()).filter(Boolean).map(part => {
+    const w = part.split(' '); let n = null, u = ''; const k = i => norm(w[i] || '');
+    if (w[0] && (NUMS[k(0)] !== undefined || /^\d+([.,]\d+)?$/.test(w[0]))) { n = NUMS[k(0)] ?? parseFloat(w[0].replace(',', '.')); w.shift(); }
+    if (w[0] && NUMS[k(0)] !== undefined && n >= 100) { n += NUMS[k(0)]; w.shift(); }  // «doscientos cincuenta»
+    const uw = UNIT_WORDS.find(([re]) => re.test(k(0))); if (uw) { u = uw[1]; w.shift(); }
+    if (w[0] === 'de' || w[0] === 'del') w.shift();
+    const name = w.join(' ').trim();
+    return name ? { name, qty: n != null ? `${String(n).replace('.', ',')} ${u || 'ud'}`.trim() : (u ? `1 ${u}` : '') } : null;
+  }).filter(Boolean);
+}
+let listening = null;
+function voiceify(root) {
+  if (!SR || !root) return;
+  root.querySelectorAll('[data-voice]').forEach(el => {
+    if (el.dataset.vdone) return; el.dataset.vdone = '1';
+    const wrap = document.createElement('span'); wrap.className = 'vwrap' + (el.tagName === 'TEXTAREA' ? ' ta' : '');
+    el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
+    const mic = document.createElement('button'); mic.type = 'button'; mic.className = 'mic'; mic.setAttribute('aria-label', 'Dictar por voz'); mic.textContent = '🎤';
+    wrap.appendChild(mic);
+    mic.onclick = () => listen(el, mic);
+  });
+}
+function listen(el, mic) {
+  if (listening) { listening.stop(); return; }
+  const rec = new SR(); rec.lang = 'es-ES'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  const mode = el.dataset.voice, before = mode ? '' : el.value.trim();
+  let final = '';
+  rec.onstart = () => { listening = rec; mic.classList.add('on'); toast('Te escucho… di lo que quieras añadir', 4000); };
+  rec.onresult = ev => {
+    let interim = ''; final = '';
+    for (const r of ev.results) (r.isFinal ? (final += r[0].transcript) : (interim += r[0].transcript));
+    el.value = (before ? before + ' ' : '') + (final || interim);
+  };
+  rec.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') toast('Permite el micrófono para dictar (en el candado de la barra de direcciones)', 6000); else if (ev.error === 'no-speech') toast('No te he oído. Pulsa 🎤 y habla'); };
+  rec.onend = async () => {
+    listening = null; mic.classList.remove('on');
+    const said = final.trim(); if (!said || !mode || !hh) return;
+    if (mode === 'pantry' || mode === 'shop') {
+      const list = parseSpoken(said); if (!list.length) return;
+      el.value = '';
+      await saveItems(list.map(x => ({ id: uid(), kind: mode, name: x.name, qty: x.qty, section: guessSection(x.name), done: false, deleted: false, source: 'voz', list: mode === 'shop' ? curList : '' })));
+      render(); toast(`Añadido: ${list.map(x => nice(x.name) + (x.qty ? ' (' + x.qty + ')' : '')).join(', ')}`, 5000);
+    }
+  };
+  try { rec.start(); } catch { toast('No se pudo usar el micrófono'); }
 }
 
 // ------------------------------------------------------------------ entrada / salida
@@ -321,6 +378,7 @@ function draw() {
   $('listBadge').hidden = !pending; $('listBadge').textContent = pending;
   if (!hh) return renderNoHousehold();
   ({ menu: renderMenu, list: renderList, pantry: renderPantry, recipes: renderRecipes, spend: renderSpend }[tab] || renderMenu)();
+  voiceify($('view'));
 }
 
 function renderNoHousehold() {
@@ -449,7 +507,7 @@ function wizard() {
       <label class="switch"><span>Cocinar por adelantado<small>Dejar cosas listas el domingo para entre semana</small></span><input type="checkbox" id="wBatch"></label>
     </div>
     <label for="wNotes">Algo más (opcional)</label>
-    <textarea id="wNotes" rows="2" placeholder="El jueves cenamos fuera, el sábado viene mi madre, quiero algo de horno…"></textarea>
+    <textarea id="wNotes" data-voice rows="2" placeholder="El jueves cenamos fuera, el sábado viene mi madre, quiero algo de horno…"></textarea>
     <p class="soft" style="font-size:13px">Se tendrá en cuenta: ${esc([s.diet !== 'Omnívora' ? s.diet : '', s.allergies ? 'alergias: ' + s.allergies : '', s.dislikes ? 'sin ' + s.dislikes : '', (s.appliances || []).length ? 'aparatos: ' + s.appliances.join(', ') : 'solo placa o fuegos'].filter(Boolean).join(' · '))}. <button class="btn link" id="wPrefs" style="padding:0;min-height:0">Alergias y gustos del hogar</button></p>
     <div class="actions"><button class="btn accent" id="wGo">Preparar menú</button></div>`);
 
@@ -727,7 +785,7 @@ function swapSheet(slot) {
   const b = openSheet(`<h2>Cambiar plato</h2><p class="soft">${esc(slot.day.label || dayLabel(slot.day.date))} · ${esc(mealName(slot.meal.meal))}: <b>${esc(r.name)}</b></p>
     <label>¿Qué prefieres?</label>
     <div class="chips" id="why">${['Algo distinto', 'Más rápido', 'Más ligero', 'Sin carne', 'Con pescado', 'De cuchara', 'Más barato', 'Que guste a los niños'].map(x => `<button class="pick" data-w="${x}">${x}</button>`).join('')}</div>
-    <label for="whyTxt">O dilo con tus palabras</label><input id="whyTxt" placeholder="Me apetece pasta, algo al horno…">
+    <label for="whyTxt">O dilo con tus palabras</label><input id="whyTxt" data-voice placeholder="Me apetece pasta, algo al horno…">
     <div class="actions"><button class="btn accent" id="sGo">Buscar otro plato</button></div>`);
   b.querySelectorAll('#why .pick').forEach(x => x.onclick = () => { reason = reason === x.dataset.w ? '' : x.dataset.w; b.querySelectorAll('#why .pick').forEach(y => y.classList.toggle('on', y.dataset.w === reason)); });
   b.querySelector('#sGo').onclick = async () => {
@@ -823,7 +881,7 @@ function addDishSheet(di) {
   const b = openSheet(`<h2>Añadir plato · ${esc(day.label || dayLabel(day.date))}</h2>
     <label>Comida</label><div class="chips" id="adM">${MEALS.map(([k, n]) => `<button class="pick ${k === meal ? 'on' : ''}" data-m="${k}">${n}${used.has(k) ? '<small>ya hay plato</small>' : ''}</button>`).join('')}</div>
     <div class="actions"><button class="btn accent" id="adAI">✨ Que lo proponga Rancho</button><button class="btn ghost" id="adPick">📖 De mis recetas</button>
-      <label for="adTxt" style="margin-top:8px">O escríbelo tú</label><div class="addrow" style="margin:0"><input id="adTxt" placeholder="Pizza casera, sobras del cocido…" maxlength="80"><button class="btn primary" id="adOk">Añadir</button></div></div>`);
+      <label for="adTxt" style="margin-top:8px">O escríbelo tú</label><div class="addrow" style="margin:0"><input id="adTxt" data-voice placeholder="Pizza casera, sobras del cocido…" maxlength="80"><button class="btn primary" id="adOk">Añadir</button></div></div>`);
   b.querySelectorAll('#adM .pick').forEach(x => x.onclick = () => { meal = x.dataset.m; b.querySelectorAll('#adM .pick').forEach(y => y.classList.toggle('on', y === x)); });
   const put = rec => editMenu(d => {
     const ms = d.days[di].meals, i = ms.findIndex(m => m.meal === meal);
@@ -951,7 +1009,7 @@ function renderList() {
     <div class="chips" style="margin-bottom:6px">${listNames().map(n => { const c = all.filter(i => (i.list || '') === n && !i.done).length;
       return `<button class="pick ${n === curList ? 'on' : ''}" data-l="${esc(n)}">${esc(listLabel(n))}${c ? ` · ${c}` : ''}</button>`; }).join('')}
       <button class="pick" id="newList">＋ Nueva lista</button>${curList ? '<button class="pick" id="listOpts">⋯</button>' : ''}</div>
-    <form class="addrow" id="addShop"><input id="shopIn" placeholder="Añadir a ${esc(listLabel(curList))}: leche, 6 huevos…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>
+    <form class="addrow" id="addShop"><input id="shopIn" data-voice="shop" placeholder="Añadir a ${esc(listLabel(curList))}: leche, 6 huevos…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>
     <div class="toolbar">${shop.length ? '<button class="btn sm ghost" id="shareList">Compartir</button>' : ''}${done.length ? `<button class="btn sm ghost" id="toPantry">Pasar comprados a la despensa (${done.length})</button>` : ''}${menu && !curList ? '<button class="btn sm ghost" id="rebuild">Rehacer desde el menú</button>' : ''}</div>`;
   if (!shop.length) html += `<div class="empty"><b>La lista está vacía</b>${!curList && menu ? 'Pulsa «Rehacer desde el menú» o añade cosas a mano.' : curList ? 'Añade lo que quieras comprar aquí.' : 'Cuando prepares un menú, aquí aparecerá todo lo que hay que comprar.'}</div>`;
   const groups = SECTIONS.map(s => [s, pend.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s)]).filter(g => g[1].length);
@@ -1042,7 +1100,7 @@ function renderPantry() {
   let html = `<div class="head"><div><span class="kicker">${pan.length ? `${pan.length} cosas en casa` : 'Lo que tienes en casa'}</span><h2>Despensa</h2><p>El menú gasta primero lo que hay aquí.</p></div></div>
     <button class="btn accent wide" id="ticketBtn">📷 Foto del ticket de la compra</button>
     <form id="addPan" style="margin:12px 0">
-      <input id="panIn" placeholder="Qué tienes: calabacines, arroz…" maxlength="80" autocomplete="off">
+      <input id="panIn" data-voice="pantry" placeholder="Escribe o pulsa 🎤 y dilo" maxlength="120" autocomplete="off">
       <div class="addrow" style="margin:8px 0 0"><input id="panQ" inputmode="decimal" placeholder="Cantidad" style="flex:0 0 96px">
         <select id="panU" style="flex:0 0 112px">${UNITS.map(u => `<option ${u === 'ud' ? 'selected' : ''}>${u}</option>`).join('')}</select>
         <button class="btn primary" style="flex:1">Añadir</button></div></form>`;
@@ -1100,7 +1158,7 @@ function editPantry(it) {
     <label for="epN">Producto</label><input id="epN" value="${esc(nice(it.name))}" maxlength="80">
     <label>Cantidad</label><div class="addrow" style="margin:0"><input id="epQ" inputmode="decimal" value="${esc(n)}" placeholder="Cantidad" style="flex:1">
       <select id="epU" style="flex:0 0 130px">${[...new Set([...UNITS, unit])].map(x => `<option ${x === unit ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-    <label for="epNote">Nota</label><textarea id="epNote" rows="2" maxlength="200" placeholder="Caduca el viernes, es para la tarta, está en el congelador de abajo…">${esc(it.note || '')}</textarea>
+    <label for="epNote">Nota</label><textarea id="epNote" data-voice rows="2" maxlength="200" placeholder="Caduca el viernes, es para la tarta, está en el congelador de abajo…">${esc(it.note || '')}</textarea>
     <label for="epS">Sección</label><select id="epS">${SECTIONS.map(x => `<option ${x === it.section ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <div class="actions"><button class="btn primary" id="epOk">Guardar</button><button class="btn ghost" id="epDel">Ya no queda</button></div>`);
   b.querySelector('#epOk').onclick = async () => {
