@@ -1,4 +1,4 @@
-// Rancho · función de IA (v1.0.1)
+// Rancho · función de IA (v1.0.2)
 // Supabase → Edge Functions → rancho-ai. Secretos necesarios: GEMINI_API_KEY (y opcional GEMINI_MODEL).
 // Acciones: "menu" (menú de varios días), "swap" (otro plato para un hueco), "ticket" (leer la foto de un ticket).
 // Solo la usan cuentas con acceso a Rancho, con un límite diario por persona para no gastar la clave.
@@ -12,7 +12,23 @@ function secretKey() {
 }
 const SERVICE = secretKey();
 const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-const MODELS = (Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest,gemini-2.5-flash,gemini-2.0-flash").split(",").map((m) => m.trim()).filter(Boolean);
+let MODELS = (Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest").split(",").map((m) => m.trim()).filter(Boolean);
+let discovered = false;
+// Google retira modelos con el tiempo: si el elegido ya no existe, se busca el Flash más nuevo disponible.
+async function discoverModels() {
+  if (discovered) return; discovered = true;
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": KEY } });
+    const j = await r.json();
+    const ok = (j.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m: any) => String(m.name).replace(/^models\//, ""))
+      .filter((n: string) => /flash/.test(n) && !/lite|image|tts|audio|live|thinking|exp|embedding/.test(n));
+    const ver = (n: string) => Number((n.match(/(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+    ok.sort((a: string, b: string) => (ver(b) - ver(a)) || (Number(/preview/.test(a)) - Number(/preview/.test(b))));
+    console.log("modelos disponibles", ok.slice(0, 6).join(", "));
+    if (ok.length) MODELS = [...new Set([...ok.slice(0, 3), ...MODELS])];
+  } catch (e) { console.error("listar modelos", (e as Error).message); }
+}
 const DAILY = Number(Deno.env.get("RANCHO_DAILY_LIMIT") ?? "40");
 
 const cors = {
@@ -80,7 +96,8 @@ async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = 
     if (!r.ok) {
       last = j?.error?.message || `Error ${r.status} de Gemini`;
       console.error("gemini", model, r.status, last);
-      if (r.status === 404 || r.status === 429 || r.status >= 500) { await new Promise((s) => setTimeout(s, 1500)); continue; }
+      if (r.status === 404 || /no longer available|not found/i.test(last)) { if (!discovered) { await discoverModels(); i = -1; continue; } }
+      if (r.status === 404 || r.status === 429 || r.status >= 500 || /no longer available/i.test(last)) { await new Promise((s) => setTimeout(s, 1000)); continue; }
       throw new Error(last);
     }
     const text = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("");
