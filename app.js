@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -627,6 +627,7 @@ async function cookMode(r, people) {
     c.querySelector('#cNext').onclick = async () => {
       if (i < steps.length - 1) { stop(); i++; draw(); return; }
       closeCook(); toast('¡Que aproveche! 🍽');
+      usedFromPantry(r);
       const ex = recipes.find(x => x.id === r.id);
       if (ex && hh) db.update('rancho_recipes', { household_id: hh.id, id: r.id }, { cooked: (ex.cooked || 0) + 1 }).then(() => { ex.cooked = (ex.cooked || 0) + 1; }).catch(() => {});
     };
@@ -644,6 +645,51 @@ async function cookMode(r, people) {
   };
   const stop = () => { clearInterval(cookTimer); cookTimer = null; left = 0; ringing = false; };
   draw();
+}
+
+// Al terminar un plato: quitar de la despensa lo gastado y, si se quiere, volver a apuntarlo en la compra
+function pantryMatches(r) {
+  const pan = items.filter(i => i.kind === 'pantry');
+  const out = [];
+  for (const ing of r.ingredients || []) {
+    const n = norm(ing.name); if (!n || BASICS.includes(n)) continue;
+    const hit = pan.find(p => { const m = norm(p.name); return m === n || m.includes(n) || n.includes(m); });
+    if (hit && !out.some(o => o.item.id === hit.id)) out.push({ item: hit, ing });
+  }
+  return out;
+}
+function usedFromPantry(r) {
+  const list = pantryMatches(r).map(x => ({ ...x, used: true, rebuy: false }));
+  if (!list.length || !hh) return;
+  const b = openSheet(`<h2>¿Qué has gastado?</h2><p class="soft">Esto tenías en la despensa para <b>${esc(r.name)}</b>. Marca lo que se ha acabado y si quieres volver a comprarlo.</p>
+    <div class="items" id="usedList">${list.map((x, k) => `<div class="item" data-k="${k}"><button class="tick" data-used aria-label="Gastado"></button>
+      <span class="name">${esc(x.item.name)}<br><small class="soft">${esc(x.item.qty || '')}${x.item.qty ? ' · ' : ''}la receta usa ${esc(fmtQty(x.ing.qty, x.ing.unit))}</small></span>
+      <button class="btn sm ghost" data-rebuy>🛒 Comprar</button></div>`).join('')}</div>
+    <div class="actions"><button class="btn accent" id="uOk">Actualizar despensa</button><button class="btn ghost" id="uNo">No ha cambiado nada</button></div>`);
+  const paint = () => b.querySelectorAll('#usedList .item').forEach(el => {
+    const x = list[el.dataset.k];
+    el.classList.toggle('done', x.used);
+    el.querySelector('.name').style.textDecoration = 'none';
+    const rb = el.querySelector('[data-rebuy]'); rb.className = 'btn sm ' + (x.rebuy ? 'primary' : 'ghost'); rb.textContent = x.rebuy ? '🛒 A la lista' : '🛒 Comprar';
+  });
+  b.querySelectorAll('#usedList .item').forEach(el => {
+    el.querySelector('[data-used]').onclick = () => { list[el.dataset.k].used = !list[el.dataset.k].used; paint(); };
+    el.querySelector('[data-rebuy]').onclick = () => { list[el.dataset.k].rebuy = !list[el.dataset.k].rebuy; paint(); };
+  });
+  b.querySelector('#uNo').onclick = closeSheet;
+  b.querySelector('#uOk').onclick = async () => {
+    const rows = [];
+    for (const x of list) {
+      if (x.used) rows.push({ ...x.item, deleted: true });
+      if (x.rebuy && !items.some(i => i.kind === 'shop' && !i.done && norm(i.name) === norm(x.item.name)))
+        rows.push({ id: uid(), kind: 'shop', name: x.item.name, qty: '', section: x.item.section || guessSection(x.item.name), done: false, deleted: false, source: 'mano' });
+    }
+    closeSheet(); if (!rows.length) return;
+    await saveItems(rows); render();
+    const g = list.filter(x => x.used).length, c = list.filter(x => x.rebuy).length;
+    toast([g ? `${g} quitado${g > 1 ? 's' : ''} de la despensa` : '', c ? `${c} a la lista de la compra` : ''].filter(Boolean).join(' · '));
+  };
+  paint();
 }
 
 // ------------------------------------------------------------------ CAMBIAR UN PLATO (colaborativo)
