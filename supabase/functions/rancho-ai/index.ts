@@ -103,7 +103,7 @@ async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = 
     const text = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("");
     try { return extractJson(text); } catch (e) { last = (e as Error).message; console.error("json", model, text.slice(0, 300)); }
   }
-  throw new Error(last.includes("quota") || last.includes("429") ? "La IA está saturada o se ha agotado la cuota gratuita de hoy. Prueba más tarde." : last);
+  throw new Error((/quota|429|exhausted/i.test(last) ? "La IA está saturada o se ha agotado la cuota gratuita de hoy. Prueba más tarde. " : "") + "(" + MODELS.join(", ") + ": " + last.slice(0, 220) + ")");
 }
 
 function menuPrompt(p: any) {
