@@ -411,3 +411,164 @@ grant select, insert, update, delete on public.rancho_purchases to authenticated
 
 -- Nota a mano en cada producto (v1.4.0)
 alter table public.rancho_items add column if not exists note text not null default '';
+
+-- ============================================================================
+-- Prueba de 30 días para usuarios nuevos (Avanzada y Rancho) (v1.7.0)
+-- Las cuentas creadas desde ahora tienen 30 días. Al acabar se bloquean en las dos apps
+-- y el administrador decide: 30 días más, para siempre o dejarlas bloqueadas.
+-- Las cuentas que ya existían no cambian (access_until vacío = sin límite).
+alter table public.profiles add column if not exists access_until timestamptz;
+alter table public.profiles add column if not exists expired_apps text[];
+alter table public.profiles add column if not exists trial_reviewed boolean not null default false;
+
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, name, access_until)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'name', ''), now() + interval '30 days')
+  on conflict (id) do nothing;
+  return new;
+end; $$;
+
+-- Bloquea las pruebas vencidas, recordando qué apps tenía cada uno
+create or replace function public.expire_trials() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int := 0; r record;
+begin
+  for r in select p.id, p.approved, exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved) as rancho
+           from public.profiles p
+           where p.access_until is not null and p.access_until < now() and p.role <> 'admin' and p.expired_apps is null loop
+    update public.profiles set expired_apps = array_remove(array[case when r.approved then 'avanzada' end, case when r.rancho then 'rancho' end], null),
+      approved = false, trial_reviewed = false where id = r.id;
+    update public.rancho_access set approved = false where user_id = r.id;
+    n := n + 1;
+  end loop;
+  return n;
+end; $$;
+revoke execute on function public.expire_trials() from public, anon, authenticated;
+
+-- Qué apps tiene la persona que pregunta (ahora con la prueba)
+create or replace function public.apps_status() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p record;
+begin
+  perform public.expire_trials();
+  select * into p from public.profiles where id = auth.uid();
+  return jsonb_build_object(
+    'avanzada', coalesce(p.approved, false),
+    'avanzada_suspendida', coalesce(p.suspended, false) and p.expired_apps is null,
+    'rancho', public.rancho_ok(),
+    'rancho_suspendido', exists (select 1 from public.rancho_access where user_id = auth.uid() and not approved) and p.expired_apps is null,
+    'prueba_terminada', p.expired_apps is not null,
+    'prueba_hasta', p.access_until,
+    'dias_prueba', case when p.access_until is null then null else greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int end);
+end; $$;
+
+create or replace function public.rancho_me() returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  return jsonb_build_object(
+    'ok', public.rancho_ok(),
+    'admin', public.is_admin(),
+    'name', coalesce((select name from public.profiles where id = auth.uid()), ''),
+    'email', (select email from auth.users where id = auth.uid()));
+end; $$;
+
+-- Avanzada llama a touch() al entrar: también revisa las pruebas
+create or replace function public.touch() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  update public.profiles set last_seen = now() where id = auth.uid();
+end; $$;
+
+-- No dejar que alguien con la prueba vencida se reactive solo con el botón de la otra app
+create or replace function public.rancho_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  if public.rancho_ok() then return true; end if;
+  if (select expired_apps is not null from public.profiles where id = auth.uid()) then
+    raise exception 'Tu prueba de 30 días ha terminado. El administrador ya está avisado.';
+  end if;
+  if exists (select 1 from public.rancho_access where user_id = auth.uid() and not approved) then
+    raise exception 'Tu acceso a Rancho está suspendido. Habla con el administrador.';
+  end if;
+  if not coalesce((select approved from public.profiles where id = auth.uid()), false) then
+    raise exception 'Necesitas una cuenta activa de Avanzada para activar Rancho.';
+  end if;
+  insert into public.rancho_access (user_id, approved) values (auth.uid(), true) on conflict (user_id) do nothing;
+  return true;
+end; $$;
+
+create or replace function public.avanzada_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  if coalesce((select approved from public.profiles where id = auth.uid()), false) then return true; end if;
+  if (select expired_apps is not null from public.profiles where id = auth.uid()) then
+    raise exception 'Tu prueba de 30 días ha terminado. El administrador ya está avisado.';
+  end if;
+  if coalesce((select suspended from public.profiles where id = auth.uid()), false) then
+    raise exception 'Tu acceso a Avanzada está suspendido. Habla con el administrador.';
+  end if;
+  if not exists (select 1 from public.rancho_access where user_id = auth.uid() and approved) then
+    raise exception 'Necesitas una cuenta activa de Rancho para activar Avanzada.';
+  end if;
+  update public.profiles set approved = true where id = auth.uid();
+  return true;
+end; $$;
+
+-- Para el administrador: quién está de prueba y quién ha terminado
+create or replace function public.admin_trials()
+returns table (id uuid, email text, name text, access_until timestamptz, expired boolean, reviewed boolean, apps text[], dias int)
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  perform public.expire_trials();
+  return query select p.id, p.email::text, coalesce(p.name, ''), p.access_until, p.expired_apps is not null, p.trial_reviewed,
+      coalesce(p.expired_apps, array_remove(array[case when p.approved then 'avanzada' end,
+        case when exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved) then 'rancho' end], null)),
+      greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int
+    from public.profiles p where p.access_until is not null order by p.access_until;
+end; $$;
+
+-- p_days = 30 → 30 días más; p_days = null → para siempre. Devuelve las apps que tenía.
+create or replace function public.admin_extend(uid uuid, p_days int default 30)
+returns void language plpgsql security definer set search_path = public as $$
+declare apps text[];
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  select expired_apps into apps from public.profiles where id = uid;
+  update public.profiles set
+    access_until = case when p_days is null then null else greatest(now(), coalesce(access_until, now())) + make_interval(days => p_days) end,
+    approved = case when apps is not null and 'avanzada' = any(apps) then true else approved end,
+    expired_apps = null, trial_reviewed = false
+  where id = uid;
+  if apps is not null and 'rancho' = any(apps) then
+    insert into public.rancho_access (user_id, approved) values (uid, true) on conflict (user_id) do update set approved = true;
+  end if;
+end; $$;
+
+-- Dejarlo bloqueado y que no vuelva a avisar
+create or replace function public.admin_trial_dismiss(uid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  update public.profiles set trial_reviewed = true where id = uid;
+end; $$;
+
+revoke execute on function public.admin_trials() from anon;
+revoke execute on function public.admin_extend(uuid, int) from anon;
+revoke execute on function public.admin_trial_dismiss(uuid) from anon;
+grant execute on function public.apps_status(), public.rancho_me(), public.touch(), public.admin_trials(), public.admin_extend(uuid, int), public.admin_trial_dismiss(uuid) to authenticated;
+
+-- Revisión automática cada hora (si el proyecto permite pg_cron; si no, se revisa al entrar en las apps)
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'expirar-pruebas';
+  perform cron.schedule('expirar-pruebas', '7 * * * *', 'select public.expire_trials()');
+exception when others then raise notice 'pg_cron no disponible: %', sqlerrm;
+end $$;

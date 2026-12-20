@@ -78,7 +78,9 @@ window.RanchoDemo = function () {
     async del(t, f) { D[t] = T(t).filter(r => !match(r, f)); save(); },
     async rpc(fn, a) {
       await wait(60);
-      if (fn === 'apps_status') return { avanzada: true, rancho: true };
+      if (fn === 'apps_status') return { avanzada: true, rancho: true, dias_prueba: null };
+      if (fn === 'admin_trials') return T('demo_trials');
+      if (fn === 'admin_extend' || fn === 'admin_trial_dismiss') { const t = T('demo_trials').find(x => x.id === a.uid); if (t) { if (fn === 'admin_extend') { t.expired = false; t.dias = a.p_days || 9999; } else t.reviewed = true; } save(); return; }
       if (fn === 'rancho_me') return { ok: true, admin: true, name: ME.name, email: ME.email };
       if (fn === 'rancho_create_household') { const h = { id: id(), name: a.p_name || 'Mi casa', code: Math.random().toString(36).slice(2, 8).toUpperCase(), settings: {}, created_at: now() }; T('rancho_households').push(h); T('rancho_hh_members').push({ household_id: h.id, user_id: ME.id, name: ME.name, joined_at: now() }); save(); return h.id; }
       if (fn === 'rancho_join') { const h = T('rancho_households').find(x => x.code === a.p_code.toUpperCase()); if (!h) throw new Error('No existe ningún hogar con ese código'); return h.id; }

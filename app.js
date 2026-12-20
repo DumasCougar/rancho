@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -230,7 +230,8 @@ $('loginForm').addEventListener('submit', async e => {
     me = await db.rpc('rancho_me'); store.set('me', me);
     if (!me || !me.ok) {
       const st = await db.rpc('apps_status').catch(() => null);
-      if (st && st.avanzada && !st.rancho_suspendido) { $('lPass').value = ''; offerRancho(); }
+      if (st && st.prueba_terminada) logout(TRIAL_OVER);
+      else if (st && st.avanzada && !st.rancho_suspendido) { $('lPass').value = ''; offerRancho(); }
       else logout(st && st.rancho_suspendido ? 'Tu acceso a Rancho está suspendido. Habla con el administrador.' : 'Tu cuenta no tiene acceso a Rancho. Pídelo abajo.');
     }
     else { $('lPass').value = ''; await start(); toast(`Hola${me.name ? ', ' + me.name : ''} 👋`); }
@@ -240,6 +241,42 @@ $('loginForm').addEventListener('submit', async e => {
   }
   btn.disabled = false; btn.textContent = 'Entrar';
 });
+const TRIAL_OVER = 'Tu prueba de 30 días ha terminado. Ya hemos avisado al administrador para que te dé más tiempo.';
+let appsSt = null;
+// Pruebas de 30 días
+async function trialChecks() {
+  try { appsSt = await db.rpc('apps_status'); } catch { return; }
+  if (appsSt?.dias_prueba != null && appsSt.dias_prueba <= 7 && store.get('trialWarn', '') !== todayIso()) {
+    store.set('trialWarn', todayIso()); toast(`Te ${appsSt.dias_prueba === 1 ? 'queda 1 día' : `quedan ${appsSt.dias_prueba} días`} de prueba`, 6000);
+  }
+  if (!me?.admin) return;
+  let list = []; try { list = await db.rpc('admin_trials') || []; } catch { return; }
+  trials = list; render();
+  const pend = list.filter(t => t.expired && !t.reviewed);
+  const key = pend.map(t => t.id).sort().join(',') + '|' + todayIso();
+  if (pend.length && $('sheet').hidden && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); trialsSheet(); }
+}
+let trials = [];
+const appNames = a => (a || []).map(x => x === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || 'ninguna app';
+function trialsSheet() {
+  const pend = trials.filter(t => t.expired && !t.reviewed), act = trials.filter(t => !t.expired), blk = trials.filter(t => t.expired && t.reviewed);
+  const row = t => `<div class="person" data-t="${t.id}"><span class="avatar">${esc(initials(t.name || t.email))}</span><span class="grow"><b>${esc(t.name || t.email.split('@')[0])}</b><br><small class="soft">${esc(t.email)} · ${t.expired ? appNames(t.apps) : `quedan ${t.dias} días`}</small></span></div>
+    <div class="row wrap" style="margin:0 0 10px 48px"><button class="btn sm ghost" data-x="30" data-id="${t.id}">＋30 días</button><button class="btn sm primary" data-x="inf" data-id="${t.id}">Para siempre</button>${t.expired && !t.reviewed ? `<button class="btn sm link" data-x="no" data-id="${t.id}">Dejar bloqueado</button>` : ''}</div>`;
+  const b = openSheet(`<h2>Pruebas de 30 días</h2><p class="soft">Las cuentas nuevas tienen 30 días en Avanzada y Rancho. Al acabar se bloquean hasta que decidas.</p>
+    ${pend.length ? `<label>Han terminado (${pend.length})</label><div class="box">${pend.map(row).join('')}</div>` : ''}
+    ${act.length ? `<label>De prueba (${act.length})</label><div class="box">${act.map(row).join('')}</div>` : ''}
+    ${blk.length ? `<label>Bloqueados (${blk.length})</label><div class="box">${blk.map(row).join('')}</div>` : ''}
+    ${trials.length ? '' : '<p class="empty">Nadie está de prueba ahora mismo.</p>'}`);
+  b.querySelectorAll('[data-x]').forEach(x => x.onclick = async () => {
+    const id = x.dataset.id, t = trials.find(y => y.id === id);
+    try {
+      if (x.dataset.x === 'no') { await db.rpc('admin_trial_dismiss', { uid: id }); toast(`${t.name || t.email} se queda bloqueado`); }
+      else { await db.rpc('admin_extend', { uid: id, p_days: x.dataset.x === 'inf' ? null : 30 }); toast(x.dataset.x === 'inf' ? 'Desbloqueado para siempre ✓' : 'Desbloqueado 30 días más ✓'); }
+      trials = await db.rpc('admin_trials') || []; render(); trialsSheet();
+    } catch (err) { toast(errMsg(err)); }
+  });
+}
+
 // Quien ya usa Avanzada puede activarse Rancho con un botón
 function offerRancho() {
   const b = openSheet(`<h2>¡Ya tienes Avanzada!</h2><p>Con tu misma cuenta puedes usar también <b>Rancho</b>: menús de la semana, recetas y lista de la compra sin pensar.</p>
@@ -287,6 +324,7 @@ async function start() {
   try { await loadHouseholds(); } catch (err) { if (!households.length) { render(); toast(errMsg(err)); } return; }
   const join = store.get('join', null);
   if (join) { store.set('join', null); history.replaceState(null, '', location.pathname + (DEMO ? '?demo' : '')); return joinSheet(join); }
+  trialChecks();
   if (!hh) return render();
   await refresh();
 }
@@ -422,16 +460,18 @@ const mealName = m => (MEALS.find(x => x[0] === m) || [m, m])[1];
 function renderMenu() {
   const v = $('view');
   if (!menu) {
-    v.innerHTML = `<div class="hero"><span class="kicker" style="color:var(--gold)">Sin pensar qué cocinar</span>
+    const tp0 = trials.filter(t => t.expired && !t.reviewed).length;
+    v.innerHTML = `${tp0 ? `<button class="banner" id="trialB"><span class="dot">⏳</span><span><b>${tp0 === 1 ? 'Una prueba de 30 días ha terminado' : `${tp0} pruebas de 30 días han terminado`}</b><small>Toca para decidir</small></span></button>` : ''}<div class="hero"><span class="kicker" style="color:var(--gold)">Sin pensar qué cocinar</span>
       <h2>¿Qué te apetece esta semana?</h2>
       <p>Elige el tipo de comida y los días. Rancho te prepara el menú con sus recetas y la lista de la compra.</p>
       <button class="btn wide" id="gen">Preparar menú</button></div>
       ${pantryCount() ? `<p class="soft" style="text-align:center;margin-top:14px">Tienes ${pantryCount()} cosas en la despensa: el menú las usará primero.</p>` : ''}`;
-    $('gen').onclick = wizard; return;
+    $('gen').onclick = wizard; if ($('trialB')) $('trialB').onclick = trialsSheet; return;
   }
   const d = menu.data, today = todayIso();
   const open = proposals.length;
-  let html = `${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
+  const tp = trials.filter(t => t.expired && !t.reviewed).length;
+  let html = `${tp ? `<button class="banner" id="trialB"><span class="dot">⏳</span><span><b>${tp === 1 ? 'Una prueba de 30 días ha terminado' : `${tp} pruebas de 30 días han terminado`}</b><small>Toca para desbloquear o dejar bloqueado</small></span></button>` : ''}${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
     <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}</div></div>
     <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ghost" id="shareMenu">Compartir</button><button class="btn sm ghost" id="menuOpts">⋯ Menú</button></div>`;
   (d.days || []).forEach((day, di) => {
@@ -453,6 +493,7 @@ function renderMenu() {
   $('menuOpts').onclick = menuOptions;
   v.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addDishSheet(Number(b.dataset.add)));
   if ($('props')) $('props').onclick = proposalsSheet;
+  if ($('trialB')) $('trialB').onclick = trialsSheet;
   v.querySelectorAll('.dish').forEach(b => b.onclick = () => { const s = menuSlots().find(x => x.key === b.dataset.slot); if (s) recipeSheet(s.meal.recipe, s); });
 }
 function menuRange() {
@@ -1408,9 +1449,10 @@ function accountSheet() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const b = openSheet(`<h2>Mi cuenta</h2><p>${esc(myName())}<br><span class="soft">${esc(session?.user?.email || '')}${me?.admin ? ' · Administrador' : ''}</span></p>
+    ${appsSt?.dias_prueba != null ? `<p class="tip">⏳ Estás en el periodo de prueba: te ${appsSt.dias_prueba === 1 ? 'queda 1 día' : `quedan ${appsSt.dias_prueba} días`}.</p>` : ''}
     <div class="actions">
       ${!standalone ? `<button class="btn accent" id="inst">📲 Instalar Rancho en el móvil</button>` : ''}
-      ${me?.admin ? '<button class="btn primary" id="admin">Usuarios y solicitudes</button>' : ''}
+      ${me?.admin ? '<button class="btn primary" id="admin">Usuarios y solicitudes</button><button class="btn ghost" id="trials">⏳ Pruebas de 30 días</button>' : ''}
       <button class="btn ghost" id="avz">🧭 Avanzada · rutas a pie y en 4x4</button>
       <button class="btn ghost" id="pass">Cambiar contraseña</button>
       <button class="btn ghost" id="out">Cerrar sesión</button>
@@ -1422,6 +1464,7 @@ function accountSheet() {
       : '<p>En Android, desde <b>Chrome</b>:</p><ol><li>Pulsa el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li></ol>'}<p class="soft">Quedará con su icono, como una app más.</p>`);
   };
   if (b.querySelector('#admin')) b.querySelector('#admin').onclick = adminSheet;
+  if (b.querySelector('#trials')) b.querySelector('#trials').onclick = async () => { try { trials = await db.rpc('admin_trials') || []; } catch {} trialsSheet(); };
   b.querySelector('#avz').onclick = () => {
     const s = openSheet(`<h2>Avanzada</h2><p>La app de rutas de la misma casa: caminos y pistas 4x4, mapas sin conexión, grabar recorridos y volver a casa con flecha.</p>
       <p class="soft">Entras con esta misma cuenta. Si aún no la tienes activada, se activa al pulsar.</p>
@@ -1513,6 +1556,6 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   if (!session) return showLogin();
   $('app').hidden = false;
   try { await start(); } catch (err) { toast(errMsg(err)); }
-  if (navigator.onLine) db.rpc('rancho_me').then(m => { me = m; store.set('me', me); if (!m?.ok) logout('Tu acceso a Rancho se ha retirado. Habla con el administrador.'); })
+  if (navigator.onLine) db.rpc('rancho_me').then(async m => { me = m; store.set('me', me); if (!m?.ok) { const st = await db.rpc('apps_status').catch(() => null); logout(st?.prueba_terminada ? TRIAL_OVER : 'Tu acceso a Rancho se ha retirado. Habla con el administrador.'); } })
     .catch(err => { if (/JWT|refresh|expired|invalid/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.'); });
 })();
