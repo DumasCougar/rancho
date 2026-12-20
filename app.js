@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -1188,7 +1188,8 @@ function accountSheet() {
       <button class="btn ghost" id="avz">🧭 Avanzada · rutas a pie y en 4x4</button>
       <button class="btn ghost" id="pass">Cambiar contraseña</button>
       <button class="btn ghost" id="out">Cerrar sesión</button>
-    </div><p class="ver">Rancho versión ${APP_VERSION}${DEMO ? ' · DEMO' : ''}</p>`);
+    </div><p class="ver">Rancho versión ${APP_VERSION}${DEMO ? ' · DEMO' : ''} · <button class="btn link" id="chkUpd" style="min-height:0;padding:0;font-size:12px">Buscar actualización</button></p>`);
+  b.querySelector('#chkUpd').onclick = () => { closeSheet(); checkVersion(true); };
   if (b.querySelector('#inst')) b.querySelector('#inst').onclick = async () => {
     if (installEvt) { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; closeSheet(); return; }
     openSheet(`<h2>Instalar Rancho</h2>${ios ? '<p>En el iPhone, desde <b>Safari</b>:</p><ol><li>Pulsa el botón <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b>.</li><li>Pulsa <b>Añadir</b>.</li></ol>'
@@ -1256,12 +1257,30 @@ if ('serviceWorker' in navigator && !DEMO) {
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
       w?.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Hay una versión nueva de Rancho', 15000, { label: 'Actualizar', fn: () => location.reload() });
+        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Hay una versión nueva de Rancho', 15000, { label: 'Actualizar', fn: forceUpdate });
       });
     });
     setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
   }).catch(() => {});
 }
+
+// Comprueba si hay versión nueva publicada (sin caché) y ofrece actualizar
+const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function forceUpdate() {
+  try { const regs = await navigator.serviceWorker?.getRegistrations?.() || []; await Promise.all(regs.map(r => r.unregister())); } catch {}
+  try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
+  location.reload();
+}
+async function checkVersion(manual = false) {
+  if (DEMO || !navigator.onLine) return;
+  try {
+    const v = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
+    if (v.version && newer(v.version, APP_VERSION)) toast(`Rancho ${v.version} disponible${v.notes ? ': ' + v.notes : ''}`, 20000, { label: 'Actualizar', fn: forceUpdate });
+    else if (manual) toast(`Tienes la última versión (${APP_VERSION})`);
+  } catch { if (manual) toast('No se pudo comprobar'); }
+}
+setTimeout(checkVersion, 4000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
 
 // ------------------------------------------------------------------ inicio
 (async () => {
