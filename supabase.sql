@@ -383,3 +383,28 @@ end; $$;
 revoke execute on function public.rancho_self_join() from anon;
 revoke execute on function public.avanzada_self_join() from anon;
 grant execute on function public.apps_status(), public.rancho_self_join(), public.avanzada_self_join() to authenticated;
+
+-- ============================================================================
+-- Varias listas de la compra y gastos (v1.3.0)
+alter table public.rancho_items add column if not exists list text not null default '';
+
+create table if not exists public.rancho_purchases (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.rancho_households(id) on delete cascade,
+  store text not null default '',
+  day date not null default current_date,
+  total numeric(10,2) not null default 0,
+  items jsonb not null default '[]',
+  note text not null default '',
+  source text not null default 'ticket',
+  created_by_name text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists rancho_purchases_hh on public.rancho_purchases (household_id, day desc);
+alter table public.rancho_purchases enable row level security;
+drop policy if exists "rancho solo mi hogar" on public.rancho_purchases;
+create policy "rancho solo mi hogar" on public.rancho_purchases for all using (public.rancho_in(household_id)) with check (public.rancho_in(household_id));
+drop trigger if exists rancho_purchases_touch on public.rancho_purchases;
+create trigger rancho_purchases_touch before insert or update on public.rancho_purchases for each row execute function public.rancho_touch();
+grant select, insert, update, delete on public.rancho_purchases to authenticated;

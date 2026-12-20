@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -78,13 +78,14 @@ let db = {
 if (DEMO && window.RanchoDemo) db = window.RanchoDemo(db);
 
 // ------------------------------------------------------------------ estado
-let households = [], hh = null, members = [], menu = null, items = [], recipes = [], proposals = [];
+let households = [], hh = null, members = [], menu = null, items = [], recipes = [], proposals = [], purchases = [];
+let curList = store.get('list', '');
 let tab = store.get('tab', 'menu');
 const cacheKey = () => 'cache.' + (session?.user?.id || '') + '.' + (hh?.id || '');
-function saveCache() { if (hh) store.set(cacheKey(), { hh, members, menu, items, recipes, proposals, at: Date.now() }); }
+function saveCache() { if (hh) store.set(cacheKey(), { hh, members, menu, items, recipes, proposals, purchases, at: Date.now() }); }
 function loadCache() {
   const c = store.get(cacheKey(), null);
-  if (c) ({ members, menu, items, recipes, proposals } = c);
+  if (c) ({ members, menu, items, recipes, proposals } = c), purchases = c.purchases || [];
 }
 const settings = () => Object.assign({ people: 2, meals: ['comida', 'cena'], cuisines: ['Mediterránea', 'Casera española'], diet: 'Omnívora', allergies: '', dislikes: '', appliances: ['Horno', 'Microondas'] }, hh?.settings || {});
 const myName = () => me?.name || (session?.user?.email || '').split('@')[0];
@@ -244,14 +245,16 @@ async function refresh(quiet = true) {
   refreshing = true;
   try {
     await flushQueue();
-    const [m, mn, it, rc, pr, hrow] = await Promise.all([
+    const [m, mn, it, rc, pr, hrow, pu] = await Promise.all([
       db.select('rancho_hh_members', { household_id: hh.id }, '&order=joined_at.asc'),
       db.select('rancho_menus', { household_id: hh.id, archived: false }, '&order=created_at.desc&limit=1'),
       db.select('rancho_items', { household_id: hh.id, deleted: false }, '&order=updated_at.asc'),
       db.select('rancho_recipes', { household_id: hh.id }, '&order=updated_at.desc&limit=300'),
       db.select('rancho_proposals', { household_id: hh.id, status: 'open' }, '&order=created_at.asc'),
       db.select('rancho_households', { id: hh.id }),
+      db.select('rancho_purchases', { household_id: hh.id }, '&order=day.desc&limit=1000').catch(() => purchases),
     ]);
+    purchases = pu || [];
     members = m || []; menu = (mn && mn[0]) || null; items = mergeQueued(it || []); recipes = rc || []; proposals = pr || [];
     if (hrow && hrow[0]) { hh = hrow[0]; households = households.map(h => h.id === hh.id ? hh : h); }
     saveCache(); render();
@@ -303,7 +306,7 @@ function render() {
   const pending = items.filter(i => i.kind === 'shop' && !i.done).length;
   $('listBadge').hidden = !pending; $('listBadge').textContent = pending;
   if (!hh) return renderNoHousehold();
-  ({ menu: renderMenu, list: renderList, pantry: renderPantry, recipes: renderRecipes }[tab] || renderMenu)();
+  ({ menu: renderMenu, list: renderList, pantry: renderPantry, recipes: renderRecipes, spend: renderSpend }[tab] || renderMenu)();
 }
 
 function renderNoHousehold() {
@@ -544,7 +547,7 @@ async function rebuildList() {
     if (keepDone.has(norm(a.name))) continue;
     const have = inPantry(a.name);
     if (have) continue;
-    rows.push({ id: uid(), kind: 'shop', name: a.name, qty: a.any ? fmtQty(a.qty, a.unit) : (a.unit || ''), section: a.section || 'Otros', done: false, deleted: false, source: tag });
+    rows.push({ id: uid(), kind: 'shop', name: a.name, qty: a.any ? fmtQty(a.qty, a.unit) : (a.unit || ''), section: a.section || 'Otros', done: false, deleted: false, source: tag, list: '' });
   }
   await saveItems(rows);
 }
@@ -682,7 +685,7 @@ function usedFromPantry(r) {
     for (const x of list) {
       if (x.used) rows.push({ ...x.item, deleted: true });
       if (x.rebuy && !items.some(i => i.kind === 'shop' && !i.done && norm(i.name) === norm(x.item.name)))
-        rows.push({ id: uid(), kind: 'shop', name: x.item.name, qty: '', section: x.item.section || guessSection(x.item.name), done: false, deleted: false, source: 'mano' });
+        rows.push({ id: uid(), kind: 'shop', name: x.item.name, qty: '', section: x.item.section || guessSection(x.item.name), done: false, deleted: false, source: 'mano', list: '' });
     }
     closeSheet(); if (!rows.length) return;
     await saveItems(rows); render();
@@ -793,26 +796,71 @@ async function vote(p, v) {
 }
 
 // ------------------------------------------------------------------ LISTA DE LA COMPRA
+const listNames = () => ['', ...((hh?.settings?.lists) || [])];
+const listLabel = n => n || 'Compra';
 function renderList() {
-  const shop = items.filter(i => i.kind === 'shop');
+  if (!listNames().includes(curList)) curList = '';
+  const all = items.filter(i => i.kind === 'shop');
+  const shop = all.filter(i => (i.list || '') === curList);
   const pend = shop.filter(i => !i.done), done = shop.filter(i => i.done);
   const v = $('view');
   let html = `<div class="head"><div><span class="kicker">${pend.length ? `${pend.length} por comprar` : 'Todo comprado'}</span><h2>Lista de la compra</h2></div></div>
-    <form class="addrow" id="addShop"><input id="shopIn" placeholder="Añadir: leche, 6 huevos…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>
-    <div class="toolbar">${shop.length ? '<button class="btn sm ghost" id="shareList">Compartir</button>' : ''}${done.length ? `<button class="btn sm ghost" id="toPantry">Pasar comprados a la despensa (${done.length})</button>` : ''}${menu ? '<button class="btn sm ghost" id="rebuild">Rehacer desde el menú</button>' : ''}</div>`;
-  if (!shop.length) html += `<div class="empty"><b>La lista está vacía</b>${menu ? 'Pulsa «Rehacer desde el menú» o añade cosas a mano.' : 'Cuando prepares un menú, aquí aparecerá todo lo que hay que comprar.'}</div>`;
+    <div class="chips" style="margin-bottom:6px">${listNames().map(n => { const c = all.filter(i => (i.list || '') === n && !i.done).length;
+      return `<button class="pick ${n === curList ? 'on' : ''}" data-l="${esc(n)}">${esc(listLabel(n))}${c ? ` · ${c}` : ''}</button>`; }).join('')}
+      <button class="pick" id="newList">＋ Nueva lista</button>${curList ? '<button class="pick" id="listOpts">⋯</button>' : ''}</div>
+    <form class="addrow" id="addShop"><input id="shopIn" placeholder="Añadir a ${esc(listLabel(curList))}: leche, 6 huevos…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>
+    <div class="toolbar">${shop.length ? '<button class="btn sm ghost" id="shareList">Compartir</button>' : ''}${done.length ? `<button class="btn sm ghost" id="toPantry">Pasar comprados a la despensa (${done.length})</button>` : ''}${menu && !curList ? '<button class="btn sm ghost" id="rebuild">Rehacer desde el menú</button>' : ''}</div>`;
+  if (!shop.length) html += `<div class="empty"><b>La lista está vacía</b>${!curList && menu ? 'Pulsa «Rehacer desde el menú» o añade cosas a mano.' : curList ? 'Añade lo que quieras comprar aquí.' : 'Cuando prepares un menú, aquí aparecerá todo lo que hay que comprar.'}</div>`;
   const groups = SECTIONS.map(s => [s, pend.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s)]).filter(g => g[1].length);
   for (const [s, list] of groups) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(itemRow).join('')}</div>`;
   if (done.length) html += `<div class="group"><span>Comprado</span><button class="btn link" id="clearDone" style="min-height:0;padding:0;font-size:13px">Borrar comprados</button></div><div class="items">${done.map(itemRow).join('')}</div>`;
   v.innerHTML = html;
   bindItems(v);
+  v.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { curList = b.dataset.l; store.set('list', curList); renderList(); });
+  $('newList').onclick = () => listNameSheet();
+  if ($('listOpts')) $('listOpts').onclick = () => {
+    const b = openSheet(`<h2>${esc(curList)}</h2><div class="actions"><button class="btn ghost" id="lRen">Renombrar</button><button class="btn accent" id="lDel">Borrar lista</button></div>`);
+    b.querySelector('#lRen').onclick = () => listNameSheet(curList);
+    b.querySelector('#lDel').onclick = () => confirmSheet(`¿Borrar «${curList}»?`, shop.length ? `Se borran también sus ${shop.length} cosas, para todo el hogar.` : 'La lista está vacía.', 'Borrar', async () => {
+      const name = curList;
+      await saveItems(shop.map(i => ({ ...i, deleted: true })));
+      await saveSettings({ lists: listNames().slice(1).filter(n => n !== name) });
+      curList = ''; store.set('list', ''); render();
+    });
+  };
+  v.querySelectorAll('.item .name').forEach(el => el.onclick = () => moveSheet(items.find(x => x.id === el.closest('.item').dataset.id)));
   $('addShop').onsubmit = e => { e.preventDefault(); addManual('shop', $('shopIn').value); $('shopIn').value = ''; };
-  if ($('shareList')) $('shareList').onclick = () => share('Lista de la compra', '🛒 Lista de la compra\n\n' + groups.map(([s, l]) => `*${s}*\n` + l.map(i => `☐ ${i.name}${i.qty ? ' — ' + i.qty : ''}`).join('\n')).join('\n\n') + '\n\nHecho con Rancho');
+  if ($('shareList')) $('shareList').onclick = () => share(listLabel(curList), `🛒 ${listLabel(curList)}\n\n` + groups.map(([s, l]) => `*${s}*\n` + l.map(i => `☐ ${i.name}${i.qty ? ' — ' + i.qty : ''}`).join('\n')).join('\n\n') + '\n\nHecho con Rancho');
   if ($('toPantry')) $('toPantry').onclick = async () => {
-    await saveItems(done.map(i => ({ ...i, kind: 'pantry', done: false, source: 'compra' }))); render(); toast('Guardado en la despensa');
+    await saveItems(done.map(i => ({ ...i, kind: 'pantry', done: false, source: 'compra', list: '' }))); render(); toast('Guardado en la despensa');
   };
   if ($('clearDone')) $('clearDone').onclick = () => confirmSheet('¿Borrar lo comprado?', `Se quitan ${done.length} cosas de la lista para todo el hogar.`, 'Borrar', async () => { await saveItems(done.map(i => ({ ...i, deleted: true }))); render(); });
   if ($('rebuild')) $('rebuild').onclick = () => confirmSheet('¿Rehacer la lista?', 'Se vuelve a calcular lo que falta para el menú, quitando lo que ya tienes en la despensa. Lo que añadiste a mano se queda.', 'Rehacer', async () => { await rebuildList(); render(); toast('Lista actualizada'); }, false);
+}
+async function saveSettings(patch) {
+  const ns = { ...(hh.settings || {}), ...patch };
+  await db.update('rancho_households', { id: hh.id }, { settings: ns }); hh.settings = ns; saveCache();
+}
+function listNameSheet(old = '') {
+  const b = openSheet(`<h2>${old ? 'Renombrar lista' : 'Nueva lista'}</h2><label for="lnI">Nombre</label><input id="lnI" maxlength="30" value="${esc(old)}" placeholder="Mercadona, Carnicería, Navidad…">
+    <div class="actions"><button class="btn primary" id="lnOk">${old ? 'Guardar' : 'Crear lista'}</button></div>`);
+  setTimeout(() => b.querySelector('#lnI').focus(), 50);
+  b.querySelector('#lnOk').onclick = async () => {
+    const n = b.querySelector('#lnI').value.trim();
+    if (!n || n.toLowerCase() === 'compra') return toast('Ponle otro nombre');
+    if (n !== old && listNames().includes(n)) return toast('Ya hay una lista con ese nombre');
+    try {
+      const lists = listNames().slice(1); 
+      if (old) { lists[lists.indexOf(old)] = n; await saveItems(items.filter(i => i.kind === 'shop' && i.list === old).map(i => ({ ...i, list: n }))); }
+      else lists.push(n);
+      await saveSettings({ lists }); curList = n; store.set('list', n); closeSheet(); render();
+    } catch (err) { toast(errMsg(err)); }
+  };
+}
+function moveSheet(it) {
+  if (!it || it.kind !== 'shop' || listNames().length < 2) return;
+  const b = openSheet(`<h2>${esc(it.name)}</h2><p class="soft">Mover a otra lista:</p><div class="actions">${listNames().filter(n => n !== (it.list || '')).map(n => `<button class="btn ghost" data-to="${esc(n)}">${esc(listLabel(n))}</button>`).join('')}</div>`);
+  b.querySelectorAll('[data-to]').forEach(x => x.onclick = async () => { closeSheet(); await saveItems([{ ...it, list: x.dataset.to }]); render(); toast('Movido a ' + listLabel(x.dataset.to)); });
 }
 function itemRow(i) {
   return `<div class="item ${i.done ? 'done' : ''}" data-id="${esc(i.id)}"><button class="tick" aria-label="${i.done ? 'Desmarcar' : 'Marcar'}" data-tick></button>
@@ -842,7 +890,7 @@ function addManual(kind, text) {
   const t = String(text || '').trim(); if (!t) return;
   const m = t.match(/^(\d+[.,]?\d*\s*(?:kg|g|gr|l|ml|ud|uds|unidades|paquetes?|latas?|botes?|docenas?)?)\s+(?:de\s+)?(.+)$/i);
   const name = m ? m[2] : t, qty = m ? m[1] : '';
-  saveItems([{ id: uid(), kind, name: name[0].toUpperCase() + name.slice(1), qty, section: guessSection(name), done: false, deleted: false, source: 'mano' }]).then(render);
+  saveItems([{ id: uid(), kind, name: name[0].toUpperCase() + name.slice(1), qty, section: guessSection(name), done: false, deleted: false, source: 'mano', list: kind === 'shop' ? curList : '' }]).then(render);
 }
 
 // ------------------------------------------------------------------ DESPENSA (+ ticket)
@@ -881,28 +929,136 @@ $('ticketInput').onchange = async e => {
     ticketReview(res);
   } catch (err) { busy(false); toast(errMsg(err), 10000); }
 };
+const eur = n => (Number(n) || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+const num = v => { const n = parseFloat(String(v ?? '').replace(/[^\d,.-]/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
 function ticketReview(res) {
-  const list = res.items.map(i => ({ ...i, on: true, section: SECTIONS.includes(i.section) ? i.section : guessSection(i.name) }));
-  const b = openSheet(`<h2>Del ticket a la despensa</h2><p class="soft">${esc([res.store, res.date].filter(Boolean).join(' · '))}${res.store || res.date ? ' · ' : ''}${list.length} productos. Quita lo que no quieras guardar.</p>
-    <div class="items" id="tkList">${list.map((i, k) => `<div class="item done" data-k="${k}"><button class="tick" data-tick></button><span class="name">${esc(i.name)}</span><span class="qty">${esc(i.qty || '')}</span></div>`).join('')}</div>
-    <label class="switch" style="margin-top:8px"><span>Tachar de la lista de la compra<small>Lo que coincida se marca como comprado</small></span><input type="checkbox" id="tkShop" checked></label>
-    <div class="actions"><button class="btn accent" id="tkOk">Guardar en la despensa</button></div>`);
+  const list = res.items.map(i => ({ ...i, on: true, price: num(i.price), section: SECTIONS.includes(i.section) ? i.section : guessSection(i.name) }));
+  const sum = () => Math.round(list.reduce((a, i) => a + num(i.price), 0) * 100) / 100;
+  let total = num(res.total_ticket) || sum();
+  const b = openSheet(`<h2>Del ticket a casa</h2><p class="soft">${esc([res.store, res.date].filter(Boolean).join(' · '))}${res.store || res.date ? ' · ' : ''}${list.length} productos. Quita lo que no quieras guardar en la despensa y corrige los precios si hace falta.</p>
+    <div class="items" id="tkList">${list.map((i, k) => `<div class="item done" data-k="${k}"><button class="tick" data-tick></button><span class="name">${esc(i.name)}<br><small class="soft">${esc(i.qty || '')}</small></span>
+      <input class="price" data-p inputmode="decimal" value="${i.price ? String(i.price).replace('.', ',') : ''}" placeholder="€" aria-label="Precio de ${esc(i.name)}"></div>`).join('')}</div>
+    <div class="box" style="margin-top:12px">
+      <div class="daytime" style="border-top:0"><span><b>Total del ticket</b><br><small class="soft" id="tkSum"></small></span><input class="price big" id="tkTotal" inputmode="decimal" value="${String(total).replace('.', ',')}"></div>
+      <div class="daytime"><span>Tienda</span><input id="tkStore" value="${esc(res.store || '')}" placeholder="Mercadona…" style="width:55%"></div>
+      <div class="daytime"><span>Fecha</span><input id="tkDate" type="date" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : todayIso())}" style="width:55%"></div>
+      <label class="switch"><span>Guardar en Gastos<small>Para ver lo que gastáis en comer</small></span><input type="checkbox" id="tkSpend" checked></label>
+      <label class="switch"><span>Tachar de la lista de la compra<small>Lo que coincida se marca como comprado</small></span><input type="checkbox" id="tkShop" checked></label>
+    </div>
+    <div class="actions"><button class="btn accent" id="tkOk">Guardar</button></div>`);
+  const paintSum = () => { b.querySelector('#tkSum').textContent = `Suma de productos: ${eur(sum())}`; };
   b.querySelectorAll('#tkList .item').forEach(el => {
-    const style = () => { el.classList.toggle('done', list[el.dataset.k].on); el.querySelector('.name').style.textDecoration = list[el.dataset.k].on ? 'none' : 'line-through'; };
-    el.querySelector('[data-tick]').onclick = () => { list[el.dataset.k].on = !list[el.dataset.k].on; style(); };
+    const x = list[el.dataset.k];
+    const style = () => { el.classList.toggle('done', x.on); el.querySelector('.name').style.textDecoration = x.on ? 'none' : 'line-through'; };
+    el.querySelector('[data-tick]').onclick = () => { x.on = !x.on; style(); };
+    el.querySelector('[data-p]').oninput = e => { x.price = num(e.target.value); paintSum(); };
     style();
   });
+  paintSum();
   b.querySelector('#tkOk').onclick = async () => {
     const chosen = list.filter(i => i.on);
-    const rows = chosen.map(i => ({ id: uid(), kind: 'pantry', name: i.name, qty: i.qty || '', section: i.section, done: false, deleted: false, source: 'ticket' }));
+    const rows = chosen.map(i => ({ id: uid(), kind: 'pantry', name: i.name, qty: i.qty || '', section: i.section, done: false, deleted: false, source: 'ticket', list: '' }));
     if (b.querySelector('#tkShop').checked) {
       for (const s of items.filter(i => i.kind === 'shop' && !i.done)) {
         const n = norm(s.name);
-        if (chosen.some(c => { const m = norm(c.name); return m === n || m.includes(n) || n.includes(m); })) rows.push({ ...s, done: true });
+        if (list.some(c => { const m = norm(c.name); return m === n || m.includes(n) || n.includes(m); })) rows.push({ ...s, done: true });
       }
     }
-    closeSheet(); await saveItems(rows); render(); toast(`${chosen.length} productos guardados en la despensa`);
+    const spend = b.querySelector('#tkSpend').checked;
+    const purchase = { household_id: hh.id, store: b.querySelector('#tkStore').value.trim(), day: b.querySelector('#tkDate').value || todayIso(),
+      total: num(b.querySelector('#tkTotal').value), items: list.map(i => ({ name: i.name, qty: i.qty || '', price: num(i.price), section: i.section })), source: 'ticket', created_by_name: myName() };
+    closeSheet(); await saveItems(rows);
+    if (spend) { try { const r = await db.insert('rancho_purchases', [purchase]); purchases.unshift(r[0]); saveCache(); } catch (err) { toast('No se pudo guardar el gasto: ' + errMsg(err), 6000); } }
+    render(); toast(`${chosen.length} productos a la despensa${spend ? ' · ' + eur(purchase.total) + ' en Gastos' : ''}`);
   };
+}
+
+// ------------------------------------------------------------------ GASTOS
+let spendPeriod = store.get('spendPeriod', 'mes');
+const ym = d => d.slice(0, 7);
+const MONTHS_SHORT = MONTHS.map(m => m.slice(0, 3));
+function periodStart() {
+  const d = new Date(); d.setHours(12);
+  if (spendPeriod === 'mes') return isoDay(new Date(d.getFullYear(), d.getMonth(), 1, 12));
+  if (spendPeriod === '3m') return isoDay(new Date(d.getFullYear(), d.getMonth() - 2, 1, 12));
+  return isoDay(new Date(d.getFullYear(), 0, 1, 12));
+}
+function bars(rows, fmt = eur) {
+  const max = Math.max(...rows.map(r => r[1]), 0.01);
+  return `<div class="bars">${rows.map(([k, v, sub]) => `<div class="bar"><span class="bl">${esc(k)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="bt"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><b>${fmt(v)}</b></div>`).join('')}</div>`;
+}
+function renderSpend() {
+  const today = todayIso(), now = new Date();
+  const thisM = ym(today), lastM = ym(isoDay(new Date(now.getFullYear(), now.getMonth() - 1, 15)));
+  const tot = f => purchases.filter(f).reduce((a, p) => a + Number(p.total || 0), 0);
+  const mTot = tot(p => ym(p.day) === thisM), lTot = tot(p => ym(p.day) === lastM);
+  const w8 = isoDay(new Date(Date.now() - 56 * 864e5)), weekAvg = tot(p => p.day > w8) / 8;
+  const people = settings().people || 1, dayOfM = now.getDate();
+  const from = periodStart(), inP = purchases.filter(p => p.day >= from);
+  // por meses (últimos 6)
+  const months = [...Array(6)].map((_, k) => { const d = new Date(now.getFullYear(), now.getMonth() - 5 + k, 15); const key = ym(isoDay(d)); return [MONTHS_SHORT[d.getMonth()], tot(p => ym(p.day) === key)]; });
+  // por sección y tienda en el periodo
+  const bySec = {}, byStore = {};
+  for (const p of inP) {
+    const detail = (p.items || []).reduce((a, i) => a + num(i.price), 0);
+    for (const i of p.items || []) if (num(i.price)) bySec[i.section || 'Otros'] = (bySec[i.section || 'Otros'] || 0) + num(i.price);
+    const rest = Number(p.total || 0) - detail; if (rest > 0.5) bySec['Otros / sin detalle'] = (bySec['Otros / sin detalle'] || 0) + rest;
+    const st = p.store || 'Sin tienda'; byStore[st] = byStore[st] || [0, 0]; byStore[st][0] += Number(p.total || 0); byStore[st][1]++;
+  }
+  // productos más caros del periodo
+  const byItem = {};
+  for (const p of inP) for (const i of p.items || []) if (num(i.price)) { const k = norm(i.name); byItem[k] = byItem[k] || [i.name, 0]; byItem[k][1] += num(i.price); }
+  const sortD = o => Object.entries(o).sort((a, b) => b[1] - a[1]);
+  const label = { mes: 'este mes', '3m': 'los últimos 3 meses', ano: 'este año' }[spendPeriod];
+  let html = `<div class="head"><div><span class="kicker">${purchases.length ? `${purchases.length} compras apuntadas` : 'Lo que gastáis en comer'}</span><h2>Gastos</h2></div></div>
+    <div class="stats">
+      <div><span>Este mes</span><b>${eur(mTot)}</b>${lTot ? `<small class="${mTot > lTot ? 'up' : 'down'}">${mTot > lTot ? '▲' : '▼'} ${eur(Math.abs(mTot - lTot))} vs. ${MONTHS[(now.getMonth() + 11) % 12]}</small>` : ''}</div>
+      <div><span>Mes pasado</span><b>${eur(lTot)}</b></div>
+      <div><span>Media por semana</span><b>${eur(weekAvg)}</b><small>últimas 8 semanas</small></div>
+      <div><span>Por persona y día</span><b>${eur(mTot / dayOfM / people)}</b><small>este mes · ${people} ${people === 1 ? 'persona' : 'personas'}</small></div>
+    </div>
+    <div class="toolbar"><button class="btn sm accent" id="tkSpendBtn">📷 Leer un ticket</button><button class="btn sm ghost" id="addSpend">＋ Apuntar gasto a mano</button></div>`;
+  if (!purchases.length) html += `<div class="empty"><b>Aún no hay gastos</b>Haz una foto al ticket al volver de la compra y Rancho apunta lo que habéis gastado, por tienda y por tipo de producto.</div>`;
+  else {
+    html += `<h3 class="sub">Últimos 6 meses</h3>${bars(months)}
+      <div class="seg" style="margin-top:18px">${[['mes', 'Este mes'], ['3m', '3 meses'], ['ano', 'Este año']].map(([k, l]) => `<button data-sp="${k}" class="${spendPeriod === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <h3 class="sub">Por tipo de producto · ${label}</h3>${Object.keys(bySec).length ? bars(sortD(bySec)) : '<p class="soft">Sin datos en este periodo.</p>'}
+      <h3 class="sub">Por tienda · ${label}</h3>${Object.keys(byStore).length ? bars(Object.entries(byStore).sort((a, b) => b[1][0] - a[1][0]).map(([k, v]) => [k, v[0], `${v[1]} ${v[1] === 1 ? 'compra' : 'compras'} · media ${eur(v[0] / v[1])}`])) : '<p class="soft">Sin datos en este periodo.</p>'}
+      ${Object.keys(byItem).length ? `<h3 class="sub">En qué se va más · ${label}</h3>${bars(sortD(byItem).slice(0, 8).map(([, v]) => v))}` : ''}
+      <h3 class="sub">Compras</h3><div class="items">${purchases.slice(0, 60).map(p => `<button class="item" data-pu="${p.id}" style="width:100%;text-align:left"><span class="name"><b>${esc(p.store || 'Compra')}</b><br><small class="soft">${esc(new Date(p.day + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }))}${(p.items || []).length ? ` · ${p.items.length} productos` : ''}${p.created_by_name ? ' · ' + esc(p.created_by_name) : ''}</small></span><span class="qty"><b>${eur(p.total)}</b></span></button>`).join('')}</div>`;
+  }
+  $('view').innerHTML = html;
+  $('tkSpendBtn').onclick = () => $('ticketInput').click();
+  $('addSpend').onclick = () => manualSpend();
+  document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { spendPeriod = b.dataset.sp; store.set('spendPeriod', spendPeriod); renderSpend(); });
+  document.querySelectorAll('[data-pu]').forEach(b => b.onclick = () => purchaseSheet(purchases.find(p => p.id === b.dataset.pu)));
+}
+function manualSpend() {
+  const b = openSheet(`<h2>Apuntar gasto</h2>
+    <label for="msT">Importe</label><input id="msT" inputmode="decimal" placeholder="0,00 €">
+    <label for="msS">Tienda</label><input id="msS" placeholder="Mercadona, frutería, mercado…" maxlength="60">
+    <label for="msD">Fecha</label><input id="msD" type="date" value="${todayIso()}">
+    <label for="msN">Nota (opcional)</label><input id="msN" maxlength="120" placeholder="Compra de Navidad…">
+    <div class="actions"><button class="btn primary" id="msOk">Guardar</button></div>`);
+  setTimeout(() => b.querySelector('#msT').focus(), 50);
+  b.querySelector('#msOk').onclick = async () => {
+    const total = num(b.querySelector('#msT').value); if (!total) return toast('Escribe el importe');
+    try {
+      const r = await db.insert('rancho_purchases', [{ household_id: hh.id, store: b.querySelector('#msS').value.trim(), day: b.querySelector('#msD').value || todayIso(), total, note: b.querySelector('#msN').value.trim(), source: 'mano', items: [], created_by_name: myName() }]);
+      purchases.unshift(r[0]); purchases.sort((a, b) => b.day.localeCompare(a.day)); saveCache(); closeSheet(); render(); toast('Gasto apuntado');
+    } catch (err) { toast(errMsg(err)); }
+  };
+}
+function purchaseSheet(p) {
+  if (!p) return;
+  const b = openSheet(`<span class="kicker">${esc(new Date(p.day + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}</span><h2>${esc(p.store || 'Compra')} · ${eur(p.total)}</h2>
+    ${p.note ? `<p>${esc(p.note)}</p>` : ''}
+    ${(p.items || []).length ? `<div class="items" style="margin-top:12px">${p.items.map(i => `<div class="item"><span class="name">${esc(i.name)}<br><small class="soft">${esc(i.qty || '')}${i.section ? ' · ' + esc(i.section) : ''}</small></span><span class="qty">${num(i.price) ? eur(i.price) : ''}</span></div>`).join('')}</div>` : ''}
+    <p class="soft" style="font-size:13px">${p.created_by_name ? 'Apuntado por ' + esc(p.created_by_name) : ''}</p>
+    <div class="actions"><button class="btn ghost" id="puDel">Borrar esta compra</button></div>`);
+  b.querySelector('#puDel').onclick = () => confirmSheet('¿Borrar esta compra?', `Se quita ${eur(p.total)} de los gastos del hogar.`, 'Borrar', async () => {
+    try { await db.del('rancho_purchases', { id: p.id }); purchases = purchases.filter(x => x.id !== p.id); saveCache(); render(); toast('Compra borrada'); } catch (err) { toast(errMsg(err)); }
+  });
 }
 
 // ------------------------------------------------------------------ RECETAS (favoritas e historial)

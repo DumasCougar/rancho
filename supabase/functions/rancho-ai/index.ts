@@ -1,4 +1,4 @@
-// Rancho · función de IA (v1.0.3)
+// Rancho · función de IA (v1.1.0)
 // Supabase → Edge Functions → rancho-ai. Secretos necesarios: GEMINI_API_KEY (y opcional GEMINI_MODEL).
 // Acciones: "menu" (menú de varios días), "swap" (otro plato para un hueco), "ticket" (leer la foto de un ticket).
 // Solo la usan cuentas con acceso a Rancho, con un límite diario por persona para no gastar la clave.
@@ -160,13 +160,15 @@ Responde SOLO con este JSON: {"recipe": ${RECIPE_SHAPE}}`;
 }
 
 function ticketPrompt() {
-  return `Esta es la foto de un ticket de supermercado español. Saca los productos de ALIMENTACIÓN comprados
-(ignora bolsas, productos de limpieza, higiene, descuentos, totales e IVA).
+  return `Esta es la foto de un ticket de supermercado o tienda de España. Saca los productos de ALIMENTACIÓN y BEBIDA comprados
+(ignora bolsas, productos de limpieza, higiene y droguería, pero sí cuéntalos en "total_ticket").
 Traduce las abreviaturas del ticket a nombres normales (p. ej. "PECH.POLLO" → "pechuga de pollo", "LECHE S/L" → "leche sin lactosa").
-Agrupa unidades repetidas. "section" es una de: ${SECTIONS.join(", ")}.
+Agrupa unidades repetidas. "price" es lo que se pagó por esa línea en euros (número con decimales, con descuentos aplicados).
+"section" es una de: ${SECTIONS.join(", ")}.
 Responde SOLO con este JSON:
-{"store": "nombre del súper o vacío", "date": "AAAA-MM-DD o vacío", "items": [{"name": "pechuga de pollo", "qty": "500 g", "section": "Carne"}]}
-Si no es un ticket o no se lee, devuelve {"store": "", "date": "", "items": [], "error": "explica qué pasa en una frase"}.`;
+{"store": "nombre de la tienda o vacío", "date": "AAAA-MM-DD o vacío", "total_ticket": 0.0,
+ "items": [{"name": "pechuga de pollo", "qty": "500 g", "price": 3.95, "section": "Carne"}]}
+Si no es un ticket o no se lee, devuelve {"store": "", "date": "", "total_ticket": 0, "items": [], "error": "explica qué pasa en una frase"}.`;
 }
 
 const clean = (s: unknown, n = 400) => String(s ?? "").slice(0, n);

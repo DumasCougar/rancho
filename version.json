@@ -1,1 +1,1 @@
-{ "version": "1.2.0", "notes": "Al terminar un plato, quita de la despensa lo gastado y lo puede apuntar en la lista de la compra" }
+{ "version": "1.3.0", "notes": "Varias listas de la compra con nombre, precios al leer el ticket y nueva pestaña Gastos con estadísticas" }

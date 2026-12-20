@@ -17,6 +17,7 @@ window.RanchoDemo = function () {
     rancho_menus: () => ({ id: id(), title: '', data: {}, archived: false, created_by: ME.id, created_at: now() }),
     rancho_proposals: () => ({ id: id(), status: 'open', votes: {}, note: '', created_by: ME.id, created_at: now() }),
     rancho_recipes: () => ({ fav: false, cooked: 0, created_at: now() }),
+    rancho_purchases: () => ({ id: id(), items: [], note: '', created_at: now() }),
     rancho_items: () => ({ done: false, deleted: false, qty: '', section: 'Otros', source: '' }),
   };
 
@@ -92,8 +93,8 @@ window.RanchoDemo = function () {
     async ai(p) {
       await wait(1800);
       if (p.action === 'ticket') return { store: 'Mercadona', date: new Date().toISOString().slice(0, 10), items: [
-        { name: 'Pechuga de pollo', qty: '600 g', section: 'Carne' }, { name: 'Calabacines', qty: '2', section: 'Fruta y verdura' }, { name: 'Huevos', qty: '12', section: 'Lácteos y huevos' },
-        { name: 'Leche semidesnatada', qty: '6 l', section: 'Lácteos y huevos' }, { name: 'Arroz', qty: '1 kg', section: 'Despensa' }, { name: 'Tomates', qty: '1 kg', section: 'Fruta y verdura' }] };
+        { name: 'Pechuga de pollo', qty: '600 g', price: 4.95, section: 'Carne' }, { name: 'Calabacines', qty: '2', price: 1.38, section: 'Fruta y verdura' }, { name: 'Huevos', qty: '12', price: 2.6, section: 'Lácteos y huevos' },
+        { name: 'Leche semidesnatada', qty: '6 l', price: 5.7, section: 'Lácteos y huevos' }, { name: 'Arroz', qty: '1 kg', price: 1.45, section: 'Despensa' }, { name: 'Tomates', qty: '1 kg', price: 2.19, section: 'Fruta y verdura' }], total_ticket: 21.12 };
       if (p.action === 'swap') return { recipe: pick(p.meal === 'desayuno' ? POOL.slice(12) : POOL.slice(0, 12), [...(p.avoid || []), p.current]) };
       const used = [];
       const days = p.days.map(d => ({ date: d.date, label: d.label, meals: p.meals.map(m => {
