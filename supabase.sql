@@ -572,3 +572,34 @@ begin
   perform cron.schedule('expirar-pruebas', '7 * * * *', 'select public.expire_trials()');
 exception when others then raise notice 'pg_cron no disponible: %', sqlerrm;
 end $$;
+
+-- Lista única de usuarios para el administrador (v1.7.1)
+create or replace function public.admin_people()
+returns table (id uuid, email text, name text, admin boolean, avanzada boolean, rancho boolean, access_until timestamptz,
+  expired boolean, reviewed boolean, apps text[], dias int, last_seen timestamptz, created_at timestamptz)
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  perform public.expire_trials();
+  return query select p.id, p.email::text, coalesce(p.name, ''), p.role = 'admin' and p.approved, p.approved,
+      exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved),
+      p.access_until, p.expired_apps is not null, p.trial_reviewed, p.expired_apps,
+      case when p.access_until is null then null else greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int end,
+      p.last_seen, p.created_at
+    from public.profiles p order by (p.expired_apps is not null and not p.trial_reviewed) desc, p.created_at desc;
+end; $$;
+
+-- Bloquear ya a alguien (como si se le acabara la prueba); se desbloquea con admin_extend
+create or replace function public.admin_block(uid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if uid = auth.uid() then raise exception 'No puedes bloquearte a ti mismo'; end if;
+  if (select role = 'admin' from public.profiles where id = uid) then raise exception 'No se puede bloquear a un administrador'; end if;
+  update public.profiles set access_until = now() - interval '1 second', expired_apps = null where id = uid;
+  perform public.expire_trials();
+  update public.profiles set trial_reviewed = true where id = uid;
+end; $$;
+revoke execute on function public.admin_people() from anon;
+revoke execute on function public.admin_block(uuid) from anon;
+grant execute on function public.admin_people(), public.admin_block(uuid) to authenticated;

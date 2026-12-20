@@ -257,3 +257,6 @@ input.price.big{width:120px!important;font-weight:700}
 .vwrap.ta .mic{top:8px;transform:none}
 .vwrap .mic.on{background:var(--paprika);animation:pulse 1s infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 8px #C8553D33}}
+
+.ucard{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px;margin-bottom:8px}
+.ucard .chip.adm{background:var(--navy);color:#fff}

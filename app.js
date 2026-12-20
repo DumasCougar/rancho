@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -254,7 +254,7 @@ async function trialChecks() {
   trials = list; render();
   const pend = list.filter(t => t.expired && !t.reviewed);
   const key = pend.map(t => t.id).sort().join(',') + '|' + todayIso();
-  if (pend.length && $('sheet').hidden && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); trialsSheet(); }
+  if (pend.length && $('sheet').hidden && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); adminSheet(); }
 }
 let trials = [];
 const appNames = a => (a || []).map(x => x === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || 'ninguna app';
@@ -466,7 +466,7 @@ function renderMenu() {
       <p>Elige el tipo de comida y los días. Rancho te prepara el menú con sus recetas y la lista de la compra.</p>
       <button class="btn wide" id="gen">Preparar menú</button></div>
       ${pantryCount() ? `<p class="soft" style="text-align:center;margin-top:14px">Tienes ${pantryCount()} cosas en la despensa: el menú las usará primero.</p>` : ''}`;
-    $('gen').onclick = wizard; if ($('trialB')) $('trialB').onclick = trialsSheet; return;
+    $('gen').onclick = wizard; if ($('trialB')) $('trialB').onclick = adminSheet; return;
   }
   const d = menu.data, today = todayIso();
   const open = proposals.length;
@@ -493,7 +493,7 @@ function renderMenu() {
   $('menuOpts').onclick = menuOptions;
   v.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addDishSheet(Number(b.dataset.add)));
   if ($('props')) $('props').onclick = proposalsSheet;
-  if ($('trialB')) $('trialB').onclick = trialsSheet;
+  if ($('trialB')) $('trialB').onclick = adminSheet;
   v.querySelectorAll('.dish').forEach(b => b.onclick = () => { const s = menuSlots().find(x => x.key === b.dataset.slot); if (s) recipeSheet(s.meal.recipe, s); });
 }
 function menuRange() {
@@ -1452,7 +1452,7 @@ function accountSheet() {
     ${appsSt?.dias_prueba != null ? `<p class="tip">⏳ Estás en el periodo de prueba: te ${appsSt.dias_prueba === 1 ? 'queda 1 día' : `quedan ${appsSt.dias_prueba} días`}.</p>` : ''}
     <div class="actions">
       ${!standalone ? `<button class="btn accent" id="inst">📲 Instalar Rancho en el móvil</button>` : ''}
-      ${me?.admin ? '<button class="btn primary" id="admin">Usuarios y solicitudes</button><button class="btn ghost" id="trials">⏳ Pruebas de 30 días</button>' : ''}
+      ${me?.admin ? '<button class="btn primary" id="admin">👥 Usuarios</button>' : ''}
       <button class="btn ghost" id="avz">🧭 Avanzada · rutas a pie y en 4x4</button>
       <button class="btn ghost" id="pass">Cambiar contraseña</button>
       <button class="btn ghost" id="out">Cerrar sesión</button>
@@ -1464,7 +1464,6 @@ function accountSheet() {
       : '<p>En Android, desde <b>Chrome</b>:</p><ol><li>Pulsa el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li></ol>'}<p class="soft">Quedará con su icono, como una app más.</p>`);
   };
   if (b.querySelector('#admin')) b.querySelector('#admin').onclick = adminSheet;
-  if (b.querySelector('#trials')) b.querySelector('#trials').onclick = async () => { try { trials = await db.rpc('admin_trials') || []; } catch {} trialsSheet(); };
   b.querySelector('#avz').onclick = () => {
     const s = openSheet(`<h2>Avanzada</h2><p>La app de rutas de la misma casa: caminos y pistas 4x4, mapas sin conexión, grabar recorridos y volver a casa con flecha.</p>
       <p class="soft">Entras con esta misma cuenta. Si aún no la tienes activada, se activa al pulsar.</p>
@@ -1481,24 +1480,47 @@ function accountSheet() {
   b.querySelector('#out').onclick = () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout());
 }
 async function adminSheet() {
-  let users = [], reqs = [];
-  try { [users, reqs] = await Promise.all([db.rpc('rancho_admin_users'), db.select('rancho_requests', {}, '&order=created_at.asc')]); }
+  let people = [], reqs = [];
+  try { [people, reqs] = await Promise.all([db.rpc('admin_people'), db.select('rancho_requests', {}, '&order=created_at.asc')]); }
   catch (err) { return toast(errMsg(err)); }
-  const b = openSheet(`<h2>Usuarios de Rancho</h2>
-    ${reqs.length ? `<label>Solicitudes (${reqs.length})</label><div class="box">${reqs.map(r => `<div class="person" data-r="${r.id}"><span class="grow"><b>${esc(r.name)}</b><br><span class="soft">${esc(r.email)}</span>${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
+  trials = people.filter(p => p.access_until); 
+  const state = u => u.admin ? ['adm', 'Administrador'] : u.expired ? (u.reviewed ? ['warn', '⛔ Bloqueado'] : ['warn', '⏳ Prueba terminada']) : u.access_until ? ['', `Prueba · ${u.dias === 1 ? 'queda 1 día' : `quedan ${u.dias} días`}`] : ['ok', 'Sin límite'];
+  const appsOf = u => u.expired ? (u.apps || []) : [u.avanzada ? 'avanzada' : null, u.rancho ? 'rancho' : null].filter(Boolean);
+  const card = u => { const [cls, txt] = state(u); const ap = appsOf(u);
+    return `<div class="ucard" data-u="${u.id}"><div class="person" style="border:0;padding:0"><span class="avatar">${esc(initials(u.name || u.email))}</span><span class="grow"><b>${esc(u.name || u.email.split('@')[0])}</b>${u.id === session.user.id ? '<span class="tag">Tú</span>' : ''}<br><small class="soft">${esc(u.email)}</small></span></div>
+      <div class="meta" style="margin:8px 0 0 48px"><span class="chip ${cls}">${esc(txt)}</span><span class="chip ${ap.includes('avanzada') ? 'ok' : ''}">${ap.includes('avanzada') ? '✓' : '✗'} Avanzada</span><span class="chip ${ap.includes('rancho') ? 'ok' : ''}">${ap.includes('rancho') ? '✓' : '✗'} Rancho</span></div>
+      ${u.admin || u.id === session.user.id ? '' : `<div class="row wrap" style="margin:8px 0 0 48px">
+        <button class="btn sm ghost" data-a="30">＋30 días</button>
+        ${u.access_until || u.expired ? '<button class="btn sm primary" data-a="inf">Para siempre</button>' : ''}
+        ${u.expired ? (u.reviewed ? '' : '<button class="btn sm link" data-a="keep">Dejar bloqueado</button>') : '<button class="btn sm accent" data-a="block">Bloquear</button>'}
+        ${!u.expired && !u.rancho ? '<button class="btn sm ghost" data-a="rancho">Dar Rancho</button>' : ''}</div>`}</div>`; };
+  const pend = people.filter(u => u.expired && !u.reviewed);
+  const b = openSheet(`<h2>Usuarios</h2><p class="soft">${people.length} cuentas en Avanzada y Rancho. Las nuevas tienen 30 días de prueba.</p>
+    ${reqs.length ? `<label>Solicitudes para Rancho (${reqs.length})</label><div class="box">${reqs.map(r => `<div class="person" data-r="${r.id}"><span class="grow"><b>${esc(r.name)}</b><br><span class="soft">${esc(r.email)}</span>${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
       <span class="row"><button class="btn sm primary" data-ok>Dar acceso</button><button class="btn sm ghost" data-no>×</button></span></div>`).join('')}</div>` : ''}
+    ${pend.length ? `<label>Han terminado la prueba (${pend.length})</label>${pend.map(card).join('')}` : ''}
+    <label>Todos</label>${people.filter(u => !pend.includes(u)).map(card).join('')}
     <label>Nuevo usuario</label>
     <input id="nuName" placeholder="Nombre" maxlength="80"><input id="nuEmail" type="email" placeholder="Correo" style="margin-top:8px"><input id="nuPass" placeholder="Contraseña (si es nuevo)" style="margin-top:8px">
-    <p class="soft" style="font-size:13px">Si ya tiene cuenta en Avanzada, solo se le da acceso a Rancho y entra con su contraseña de siempre.</p>
-    <button class="btn primary wide" id="nuOk">Crear y dar acceso</button>
-    <label>Con acceso (${users.filter(u => u.approved).length})</label>
-    <div class="box">${users.map(u => `<div class="person" data-u="${u.id}"><span class="avatar">${esc(initials(u.name || u.email))}</span><span class="grow">${esc(u.name || u.email.split('@')[0])}${u.admin ? '<span class="tag adm">Admin</span>' : ''}${u.approved ? '' : '<span class="tag off">Suspendido</span>'}<br><span class="soft" style="font-size:13px">${esc(u.email)}</span></span>
-      ${u.id === session.user.id || u.admin ? '' : `<button class="btn sm ghost" data-t>${u.approved ? 'Suspender' : 'Reactivar'}</button><button class="btn sm ghost" data-x aria-label="Quitar de Rancho">×</button>`}</div>`).join('')}</div>`);
+    <p class="soft" style="font-size:13px">Tendrá 30 días de prueba. Si ya tiene cuenta en Avanzada, solo se le da Rancho y entra con su contraseña de siempre.</p>
+    <button class="btn primary wide" id="nuOk">Crear y dar acceso</button>`);
   const pw = () => Math.random().toString(36).slice(2, 6) + '-' + Math.random().toString(36).slice(2, 6);
   b.querySelectorAll('[data-r]').forEach(el => {
     const r = reqs.find(x => x.id === el.dataset.r);
     el.querySelector('[data-ok]').onclick = () => { b.querySelector('#nuName').value = r.name; b.querySelector('#nuEmail').value = r.email; b.querySelector('#nuPass').value = pw(); b.querySelector('#nuName').scrollIntoView({ behavior: 'smooth', block: 'center' }); b.dataset.req = r.id; };
     el.querySelector('[data-no]').onclick = async () => { try { await db.del('rancho_requests', { id: r.id }); adminSheet(); } catch (err) { toast(errMsg(err)); } };
+  });
+  b.querySelectorAll('.ucard').forEach(el => {
+    const u = people.find(x => x.id === el.dataset.u), who = u.name || u.email;
+    const run = async (fn, msg) => { try { await fn(); toast(msg); const y = b.closest('.sheet-card').scrollTop; await adminSheet(); $('sheet').querySelector('.sheet-card').scrollTop = y; } catch (err) { toast(errMsg(err)); } };
+    el.querySelectorAll('[data-a]').forEach(x => x.onclick = () => {
+      const a = x.dataset.a;
+      if (a === '30') run(() => db.rpc('admin_extend', { uid: u.id, p_days: 30 }), `${who}: 30 días más ✓`);
+      if (a === 'inf') run(() => db.rpc('admin_extend', { uid: u.id, p_days: null }), `${who}: sin límite ✓`);
+      if (a === 'keep') run(() => db.rpc('admin_trial_dismiss', { uid: u.id }), `${who} se queda bloqueado`);
+      if (a === 'rancho') run(() => db.rpc('rancho_admin_set', { uid: u.id, p_approved: true }), `${who} ya tiene Rancho ✓`);
+      if (a === 'block') confirmSheet(`¿Bloquear a ${who}?`, 'No podrá entrar ni en Avanzada ni en Rancho hasta que le des 30 días más o acceso para siempre.', 'Bloquear', () => run(() => db.rpc('admin_block', { uid: u.id }), `${who} bloqueado`));
+    });
   });
   b.querySelector('#nuOk').onclick = async () => {
     const name = b.querySelector('#nuName').value.trim(), email = b.querySelector('#nuEmail').value.trim(), pass = b.querySelector('#nuPass').value.trim();
@@ -1513,11 +1535,6 @@ async function adminSheet() {
       s.querySelector('#sBack').onclick = adminSheet;
     } catch (err) { toast(errMsg(err)); }
   };
-  b.querySelectorAll('[data-u]').forEach(el => {
-    const u = users.find(x => x.id === el.dataset.u);
-    const t = el.querySelector('[data-t]'); if (t) t.onclick = async () => { try { await db.rpc('rancho_admin_set', { uid: u.id, p_approved: !u.approved }); adminSheet(); } catch (err) { toast(errMsg(err)); } };
-    const x = el.querySelector('[data-x]'); if (x) x.onclick = () => confirmSheet(`¿Quitar a ${u.name || u.email}?`, 'Pierde el acceso a Rancho y sale de sus hogares. Su cuenta (y Avanzada, si la usa) no se toca.', 'Quitar', async () => { try { await db.rpc('rancho_admin_remove', { uid: u.id }); adminSheet(); } catch (err) { toast(errMsg(err)); } });
-  });
 }
 
 // ------------------------------------------------------------------ instalación y actualizaciones
