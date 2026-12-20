@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rancho · menús sin pensar</title>
+<meta name="description" content="Dile a Rancho qué te apetece y para qué días, y te prepara el menú, las recetas y la lista de la compra.">
+<meta name="theme-color" content="#FBF7EF">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rancho">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Entrada -->
+<section id="login" class="login" hidden>
+  <div class="login-card">
+    <img src="icons/logo.svg" alt="" class="login-logo" width="88" height="88">
+    <h1>Rancho</h1>
+    <p class="claim">Tú dices qué te apetece y para qué días.<br>Rancho pone el menú, las recetas y la lista de la compra.</p>
+    <form id="loginForm" autocomplete="on">
+      <label for="lEmail">Correo</label>
+      <input id="lEmail" type="email" autocomplete="username" required>
+      <label for="lPass">Contraseña</label>
+      <input id="lPass" type="password" autocomplete="current-password" required>
+      <button id="lBtn" class="btn primary wide" type="submit">Entrar</button>
+      <p id="lMsg" class="msg" role="alert"></p>
+      <button id="askBtn" class="btn link" type="button">¿No tienes cuenta? Pide acceso</button>
+    </form>
+    <form id="askForm" hidden>
+      <h2>Pedir acceso</h2>
+      <p class="soft">Te avisaremos al correo cuando tengas la cuenta lista.</p>
+      <label for="aName">Nombre</label><input id="aName" required maxlength="80" autocomplete="name">
+      <label for="aEmail">Correo</label><input id="aEmail" type="email" required maxlength="120" autocomplete="email">
+      <label for="aText">Mensaje (opcional)</label><textarea id="aText" rows="3" maxlength="600" placeholder="Quién eres, quién te habló de Rancho…"></textarea>
+      <button id="aBtn" class="btn primary wide" type="submit">Enviar solicitud</button>
+      <p id="aMsg" class="msg" role="alert"></p>
+      <button id="aBack" class="btn link" type="button">Volver</button>
+    </form>
+    <div id="askDone" hidden>
+      <h2>¡Solicitud enviada!</h2>
+      <p>Cuando el administrador te dé acceso, entrarás con <b id="aDoneMail"></b>.</p>
+      <button id="aDoneBack" class="btn ghost wide" type="button">Volver</button>
+    </div>
+    <p class="ver" id="lVer"></p>
+  </div>
+</section>
+
+<!-- App -->
+<div id="app" hidden>
+  <header class="top">
+    <button id="hhBtn" class="hh" aria-label="Mi hogar">
+      <img src="icons/logo.svg" alt="" width="34" height="34">
+      <span><b>Rancho</b><small id="hhName"></small></span>
+    </button>
+    <button id="meBtn" class="avatar" aria-label="Mi cuenta"></button>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button data-tab="menu" class="on"><svg viewBox="0 0 24 24"><path d="M7 2v8a2 2 0 0 1-1.5 1.94V22h-2V11.94A2 2 0 0 1 2 10V2h1.5v6h1V2h1v6h1V2zm9 0c2.5 0 4 3 4 6.5 0 2.3-1 4.2-2.5 5V22h-2V2z"/></svg><span>Menú</span></button>
+    <button data-tab="list"><svg viewBox="0 0 24 24"><path d="M7 4h14v2H7zm0 7h14v2H7zm0 7h14v2H7zM3 3.5h2.5V6H3zm0 7h2.5V13H3zm0 7h2.5V20H3z"/></svg><span>Compra</span><i class="badge" id="listBadge" hidden></i></button>
+    <button data-tab="pantry"><svg viewBox="0 0 24 24"><path d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 2v6h12V4zm0 8v8h12v-8zm2-6h2v3H8zm0 8h2v4H8z"/></svg><span>Despensa</span></button>
+    <button data-tab="recipes"><svg viewBox="0 0 24 24"><path d="M5 3h11a3 3 0 0 1 3 3v15l-4-2-4 2-4-2-2 1zm2 4v2h8V7zm0 4v2h8v-2zm0 4v2h5v-2z"/></svg><span>Recetas</span></button>
+  </nav>
+</div>
+
+<!-- Hojas y capas -->
+<div id="sheet" class="sheet" hidden><div class="sheet-card" role="dialog" aria-modal="true"><button class="x" id="sheetX" aria-label="Cerrar">×</button><div id="sheetBody"></div></div></div>
+<div id="cook" class="cook" hidden></div>
+<div id="busy" class="busy" hidden><div><div class="pot"><img src="icons/logo.svg" alt="" width="84" height="84"><i></i><i></i><i></i></div><p id="busyMsg"></p><small id="busySub"></small></div></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<input id="ticketInput" type="file" accept="image/*" capture="environment" hidden>
+
+<script>if (/[?&]demo\b/.test(location.search)) document.write('<script src="demo.js"><\/script>');</script>
+<script src="app.js"></script>
+</body>
+</html>

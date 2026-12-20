@@ -1,0 +1,1008 @@
+// Rancho · menús sin pensar
+'use strict';
+const APP_VERSION = '1.0.0';
+const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
+const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
+const DEMO = /[?&]demo\b/.test(location.search);
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('rancho.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { v == null ? localStorage.removeItem('rancho.' + k) : localStorage.setItem('rancho.' + k, JSON.stringify(v)); } catch {} },
+};
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const SECTIONS = ['Fruta y verdura', 'Carne', 'Pescado', 'Lácteos y huevos', 'Panadería', 'Despensa', 'Congelados', 'Especias y salsas', 'Bebidas', 'Otros'];
+const DAYN = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['cena', 'Cena']];
+const CUISINES = ['Mediterránea', 'Casera española', 'De cuchara', 'Rápida', 'Ligera', 'Proteica', 'Vegetariana', 'Italiana', 'Asiática', 'Mexicana', 'Para niños', 'Low cost'];
+const DIETS = ['Omnívora', 'Pescetariana', 'Vegetariana', 'Vegana', 'Sin gluten', 'Sin lactosa'];
+const isoDay = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
+const todayIso = () => isoDay(new Date());
+
+// ------------------------------------------------------------------ conexión con Supabase
+let session = store.get('session', null);
+let me = store.get('me', null);  // {ok, admin, name, email}
+
+async function authFetch(path, body) {
+  const r = await fetch(SUPA + path, { method: 'POST', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.msg || j.message || 'Error ' + r.status); e.status = r.status; throw e; }
+  return j;
+}
+function saveSession(j) {
+  session = { access_token: j.access_token, refresh_token: j.refresh_token,
+    expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600), user: { id: j.user.id, email: j.user.email } };
+  store.set('session', session);
+}
+async function ensureFresh() {
+  if (!session) throw new Error('Sin sesión');
+  if (session.expires_at - 60 > Date.now() / 1000) return;
+  saveSession(await authFetch('/auth/v1/token?grant_type=refresh_token', { refresh_token: session.refresh_token }));
+}
+async function api(path, { method = 'GET', body, prefer } = {}) {
+  await ensureFresh();
+  const h = { apikey: SUPA_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' };
+  if (prefer) h.Prefer = prefer;
+  const r = await fetch(SUPA + path, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch {}
+  if (!r.ok) throw new Error((j && (j.message || j.msg || j.error_description || j.error)) || 'Error ' + r.status);
+  return j;
+}
+const q = f => Object.entries(f || {}).map(([k, v]) => `${k}=${v === null ? 'is.null' : 'eq.' + encodeURIComponent(v)}`).join('&');
+let db = {
+  select: (t, f, extra = '') => api(`/rest/v1/${t}?select=*${f && Object.keys(f).length ? '&' + q(f) : ''}${extra}`),
+  insert: (t, rows) => api(`/rest/v1/${t}`, { method: 'POST', body: rows, prefer: 'return=representation' }),
+  upsert: (t, rows) => api(`/rest/v1/${t}`, { method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=minimal' }),
+  update: (t, f, patch) => api(`/rest/v1/${t}?${q(f)}`, { method: 'PATCH', body: patch, prefer: 'return=representation' }),
+  del: (t, f) => api(`/rest/v1/${t}?${q(f)}`, { method: 'DELETE' }),
+  rpc: (fn, args) => api('/rest/v1/rpc/' + fn, { method: 'POST', body: args || {} }),
+  async ai(payload) {
+    await ensureFresh();
+    const r = await fetch(SUPA + '/functions/v1/rancho-ai', { method: 'POST',
+      headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || (r.status === 404 ? 'La IA de Rancho todavía no está activada.' : 'Error ' + r.status));
+    return j.result;
+  },
+  login: (email, password) => authFetch('/auth/v1/token?grant_type=password', { email, password }),
+  requestAccess: async args => {
+    const r = await fetch(SUPA + '/rest/v1/rpc/rancho_request_access', { method: 'POST', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Error ' + r.status); }
+  },
+};
+if (DEMO && window.RanchoDemo) db = window.RanchoDemo(db);
+
+// ------------------------------------------------------------------ estado
+let households = [], hh = null, members = [], menu = null, items = [], recipes = [], proposals = [];
+let tab = store.get('tab', 'menu');
+const cacheKey = () => 'cache.' + (session?.user?.id || '') + '.' + (hh?.id || '');
+function saveCache() { if (hh) store.set(cacheKey(), { hh, members, menu, items, recipes, proposals, at: Date.now() }); }
+function loadCache() {
+  const c = store.get(cacheKey(), null);
+  if (c) ({ members, menu, items, recipes, proposals } = c);
+}
+const settings = () => Object.assign({ people: 2, meals: ['comida', 'cena'], cuisines: ['Mediterránea', 'Casera española'], diet: 'Omnívora', allergies: '', dislikes: '' }, hh?.settings || {});
+const myName = () => me?.name || (session?.user?.email || '').split('@')[0];
+const initials = s => (String(s || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase();
+
+// ------------------------------------------------------------------ utilidades de interfaz
+let toastT;
+function toast(msg, ms = 2600, action) {
+  const t = $('toast'); clearTimeout(toastT);
+  t.innerHTML = esc(msg) + (action ? ` <button type="button">${esc(action.label)}</button>` : '');
+  if (action) t.querySelector('button').onclick = () => { t.hidden = true; action.fn(); };
+  t.hidden = false; toastT = setTimeout(() => (t.hidden = true), ms);
+}
+let sheetClose = null;
+function openSheet(html, onClose) {
+  $('sheetBody').innerHTML = html; $('sheet').hidden = false; sheetClose = onClose || null;
+  $('sheet').querySelector('.sheet-card').scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+  return $('sheetBody');
+}
+function closeSheet() {
+  if ($('sheet').hidden) return;
+  $('sheet').hidden = true; document.body.style.overflow = '';
+  const f = sheetClose; sheetClose = null; if (f) f();
+}
+$('sheetX').onclick = closeSheet;
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('cook').hidden) closeCook(); else closeSheet(); } });
+function confirmSheet(title, text, okLabel, fn, danger = true) {
+  const b = openSheet(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="actions"><button class="btn ${danger ? 'accent' : 'primary'}" id="cOk">${esc(okLabel)}</button><button class="btn ghost" id="cNo">Cancelar</button></div>`);
+  b.querySelector('#cOk').onclick = () => { closeSheet(); fn(); };
+  b.querySelector('#cNo').onclick = closeSheet;
+}
+const BUSY = ['Pelando patatas…', 'Mirando qué hay de temporada…', 'Buscando recetas de confianza…', 'Cuadrando la semana…', 'Echando un ojo a la despensa…', 'Afilando cuchillos…', 'Probando de sal…', 'Haciendo la lista de la compra…'];
+let busyT;
+function busy(on, sub = '') {
+  $('busy').hidden = !on; clearInterval(busyT);
+  if (!on) return;
+  let i = 0; $('busyMsg').textContent = BUSY[0]; $('busySub').textContent = sub;
+  busyT = setInterval(() => { i = (i + 1) % BUSY.length; $('busyMsg').textContent = BUSY[i]; }, 3200);
+}
+function errMsg(err) {
+  if (!navigator.onLine || err instanceof TypeError) return 'Sin conexión. Inténtalo cuando tengas internet.';
+  return err.message || 'Algo ha fallado';
+}
+async function share(title, text, url) {
+  try {
+    if (navigator.share) { await navigator.share({ title, text, url }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const full = text + (url ? '\n' + url : '');
+  try { await navigator.clipboard.writeText(full); toast('Copiado. Pégalo donde quieras', 2500, { label: 'WhatsApp', fn: () => open('https://wa.me/?text=' + encodeURIComponent(full)) }); }
+  catch { open('https://wa.me/?text=' + encodeURIComponent(full)); }
+}
+function fmtQty(qty, unit, factor = 1) {
+  if (qty == null || qty === '' || isNaN(qty)) return unit ? String(unit) : 'al gusto';
+  let v = Number(qty) * factor;
+  if (['g', 'ml'].includes(unit) && v >= 1000) { v = v / 1000; unit = unit === 'g' ? 'kg' : 'l'; }
+  const r = v >= 100 ? Math.round(v / 5) * 5 : v >= 10 ? Math.round(v) : Math.round(v * 4) / 4;
+  const s = String(r).replace('.', ',').replace(',25', ' ¼').replace(',5', ' ½').replace(',75', ' ¾').replace(/^0 /, '');
+  return (s + ' ' + (unit || '')).trim();
+}
+function dayLabel(iso) {
+  const d = new Date(iso + 'T12:00:00');
+  return `${DAYN[d.getDay()]} ${d.getDate()}`;
+}
+
+// ------------------------------------------------------------------ entrada / salida
+$('lVer').textContent = 'Versión ' + APP_VERSION + (DEMO ? ' · DEMO' : '');
+function showLogin(msg) {
+  closeSheet(); $('app').hidden = true; $('login').hidden = false; askMode(false);
+  $('lMsg').textContent = msg || '';
+  setTimeout(() => $('lEmail').focus(), 50);
+}
+function logout(msg) {
+  const s = session; session = null; me = null; hh = null; households = []; menu = null; items = []; recipes = []; proposals = []; members = [];
+  store.set('session', null); store.set('me', null);
+  if (s && !DEMO) fetch(SUPA + '/auth/v1/logout', { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + s.access_token } }).catch(() => {});
+  showLogin(msg);
+}
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('lBtn'); btn.disabled = true; btn.textContent = 'Entrando…'; $('lMsg').textContent = '';
+  try {
+    saveSession(await db.login($('lEmail').value.trim(), $('lPass').value));
+    me = await db.rpc('rancho_me'); store.set('me', me);
+    if (!me || !me.ok) logout('Tu cuenta no tiene acceso a Rancho. Pídelo abajo.');
+    else { $('lPass').value = ''; await start(); toast(`Hola${me.name ? ', ' + me.name : ''} 👋`); }
+  } catch (err) {
+    $('lMsg').textContent = !navigator.onLine ? 'Sin conexión. La primera vez necesitas internet para entrar.'
+      : /invalid/i.test(err.message) ? 'Correo o contraseña incorrectos.' : err.message;
+  }
+  btn.disabled = false; btn.textContent = 'Entrar';
+});
+function askMode(on) {
+  $('loginForm').hidden = on; $('askForm').hidden = !on; $('askDone').hidden = true; $('aMsg').textContent = '';
+  if (on) { if (!$('aEmail').value) $('aEmail').value = $('lEmail').value.trim(); setTimeout(() => $('aName').focus(), 50); }
+}
+$('askBtn').onclick = () => askMode(true);
+$('aBack').onclick = () => askMode(false);
+$('aDoneBack').onclick = () => askMode(false);
+$('askForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('aBtn'); btn.disabled = true; btn.textContent = 'Enviando…'; $('aMsg').textContent = '';
+  try {
+    await db.requestAccess({ p_name: $('aName').value, p_email: $('aEmail').value, p_message: $('aText').value });
+    $('aDoneMail').textContent = $('aEmail').value.trim();
+    $('askForm').reset(); $('askForm').hidden = true; $('askDone').hidden = false;
+  } catch (err) { $('aMsg').textContent = errMsg(err); }
+  btn.disabled = false; btn.textContent = 'Enviar solicitud';
+});
+
+// ------------------------------------------------------------------ arranque y carga de datos
+async function start() {
+  $('login').hidden = true; $('app').hidden = false;
+  $('meBtn').textContent = initials(myName());
+  const pendingJoin = new URLSearchParams(location.search).get('unirse');
+  if (pendingJoin) store.set('join', pendingJoin.toUpperCase());
+  households = store.get('households.' + session.user.id, []);
+  hh = households.find(h => h.id === store.get('hh', '')) || households[0] || null;
+  if (hh) { loadCache(); render(); }
+  try { await loadHouseholds(); } catch (err) { if (!households.length) { render(); toast(errMsg(err)); } return; }
+  const join = store.get('join', null);
+  if (join) { store.set('join', null); history.replaceState(null, '', location.pathname + (DEMO ? '?demo' : '')); return joinSheet(join); }
+  if (!hh) return render();
+  await refresh();
+}
+async function loadHouseholds() {
+  households = await db.select('rancho_households', {}, '&order=created_at.asc');
+  store.set('households.' + session.user.id, households);
+  hh = households.find(h => h.id === (hh?.id || store.get('hh', ''))) || households[0] || null;
+  if (hh) store.set('hh', hh.id);
+}
+let refreshing = false;
+async function refresh(quiet = true) {
+  if (!hh || refreshing || !session) return;
+  refreshing = true;
+  try {
+    await flushQueue();
+    const [m, mn, it, rc, pr, hrow] = await Promise.all([
+      db.select('rancho_hh_members', { household_id: hh.id }, '&order=joined_at.asc'),
+      db.select('rancho_menus', { household_id: hh.id, archived: false }, '&order=created_at.desc&limit=1'),
+      db.select('rancho_items', { household_id: hh.id, deleted: false }, '&order=updated_at.asc'),
+      db.select('rancho_recipes', { household_id: hh.id }, '&order=updated_at.desc&limit=300'),
+      db.select('rancho_proposals', { household_id: hh.id, status: 'open' }, '&order=created_at.asc'),
+      db.select('rancho_households', { id: hh.id }),
+    ]);
+    members = m || []; menu = (mn && mn[0]) || null; items = mergeQueued(it || []); recipes = rc || []; proposals = pr || [];
+    if (hrow && hrow[0]) { hh = hrow[0]; households = households.map(h => h.id === hh.id ? hh : h); }
+    saveCache(); render();
+  } catch (err) {
+    if (/JWT|refresh|expired|invalid/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
+    else if (!quiet) toast(errMsg(err));
+  } finally { refreshing = false; }
+}
+// Comprobar cambios de los demás cada poco mientras la app está a la vista
+setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine && $('sheet').hidden && $('cook').hidden) refresh(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+addEventListener('online', () => refresh());
+
+// Cola de cambios de la lista/despensa hechos sin conexión
+let queue = store.get('queue', []);
+function queueItem(row) { queue = queue.filter(r => !(r.id === row.id && r.household_id === row.household_id)); queue.push(row); store.set('queue', queue); }
+function mergeQueued(rows) {
+  if (!queue.length) return rows;
+  const map = new Map(rows.map(r => [r.id, r]));
+  for (const r of queue) if (r.household_id === hh.id) { if (r.deleted) map.delete(r.id); else map.set(r.id, r); }
+  return [...map.values()];
+}
+let flushing = null;
+async function flushQueue() {
+  if (flushing) { await flushing.catch(() => {}); }
+  if (!queue.length || !navigator.onLine) return;
+  const sent = queue.slice();
+  flushing = db.upsert('rancho_items', sent.map(({ updated_at, ...r }) => r));
+  try { await flushing; } finally { flushing = null; }
+  queue = queue.filter(r => !sent.includes(r)); store.set('queue', queue);
+}
+async function saveItems(rows) {
+  rows.forEach(r => { r.household_id = hh.id; r.updated_by = myName(); });
+  const byId = new Map(items.map(i => [i.id, i]));
+  rows.forEach(r => { if (r.deleted) byId.delete(r.id); else byId.set(r.id, { ...byId.get(r.id), ...r }); });
+  items = [...byId.values()]; saveCache();
+  rows.forEach(queueItem);
+  try { await flushQueue(); } catch { /* se queda en cola */ }
+}
+
+// ------------------------------------------------------------------ navegación
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; store.set('tab', tab); render(); scrollTo(0, 0); });
+$('meBtn').onclick = accountSheet;
+$('hhBtn').onclick = () => hh ? householdSheet() : null;
+
+function render() {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('hhName').textContent = hh ? hh.name + (members.length > 1 ? ` · ${members.length} personas` : '') : '';
+  const pending = items.filter(i => i.kind === 'shop' && !i.done).length;
+  $('listBadge').hidden = !pending; $('listBadge').textContent = pending;
+  if (!hh) return renderNoHousehold();
+  ({ menu: renderMenu, list: renderList, pantry: renderPantry, recipes: renderRecipes }[tab] || renderMenu)();
+}
+
+function renderNoHousehold() {
+  $('view').innerHTML = `
+    <div class="hero"><span class="kicker" style="color:var(--gold)">Bienvenido a Rancho</span>
+      <h2>Primero, tu hogar</h2>
+      <p>El hogar es donde se guardan el menú, la lista de la compra y la despensa. Puedes compartirlo con tu familia o con quien viva contigo.</p>
+      <button class="btn wide" id="newHH">Crear mi hogar</button></div>
+    <div class="empty" style="margin-top:14px"><b>¿Te han invitado?</b>Escribe el código que te han pasado.
+      <div class="addrow"><input id="joinCode" placeholder="Código, p. ej. 7F3K9Q" maxlength="6" autocapitalize="characters"><button class="btn primary" id="joinBtn">Unirme</button></div></div>`;
+  $('newHH').onclick = () => {
+    const b = openSheet(`<h2>Crear hogar</h2><label for="hhN">Nombre</label><input id="hhN" placeholder="Casa Villar" maxlength="60" value="Mi casa">
+      <div class="actions"><button class="btn primary" id="hhOk">Crear</button></div>`);
+    b.querySelector('#hhOk').onclick = async () => {
+      try { const id = await db.rpc('rancho_create_household', { p_name: b.querySelector('#hhN').value }); store.set('hh', id); closeSheet(); await loadHouseholds(); await refresh(false); prefsSheet(true); }
+      catch (err) { toast(errMsg(err)); }
+    };
+  };
+  $('joinBtn').onclick = () => doJoin($('joinCode').value);
+}
+async function doJoin(code) {
+  if (!code || code.trim().length < 4) return toast('Escribe el código');
+  try { const id = await db.rpc('rancho_join', { p_code: code.trim() }); store.set('hh', id); closeSheet(); await loadHouseholds(); await refresh(false); toast('¡Ya estás dentro! 🍽'); }
+  catch (err) { toast(errMsg(err)); }
+}
+function joinSheet(code) {
+  const b = openSheet(`<h2>Unirte a un hogar</h2><p>Te han invitado con el código:</p><div class="code">${esc(code)}</div>
+    <p class="soft">Verás y podrás cambiar su menú, su lista de la compra y su despensa.</p>
+    <div class="actions"><button class="btn primary" id="jOk">Unirme</button><button class="btn ghost" id="jNo">Ahora no</button></div>`, () => { if (!hh) render(); });
+  b.querySelector('#jOk').onclick = () => doJoin(code);
+  b.querySelector('#jNo').onclick = closeSheet;
+}
+
+// ------------------------------------------------------------------ MENÚ
+function menuSlots() {
+  const out = [];
+  (menu?.data?.days || []).forEach((d, di) => (d.meals || []).forEach((m, mi) => out.push({ key: di + '-' + mi, di, mi, day: d, meal: m })));
+  return out;
+}
+const mealName = m => (MEALS.find(x => x[0] === m) || [m, m])[1];
+function renderMenu() {
+  const v = $('view');
+  if (!menu) {
+    v.innerHTML = `<div class="hero"><span class="kicker" style="color:var(--gold)">Sin pensar qué cocinar</span>
+      <h2>¿Qué te apetece esta semana?</h2>
+      <p>Elige el tipo de comida y los días. Rancho te prepara el menú con sus recetas y la lista de la compra.</p>
+      <button class="btn wide" id="gen">Preparar menú</button></div>
+      ${pantryCount() ? `<p class="soft" style="text-align:center;margin-top:14px">Tienes ${pantryCount()} cosas en la despensa: el menú las usará primero.</p>` : ''}`;
+    $('gen').onclick = wizard; return;
+  }
+  const d = menu.data, today = todayIso();
+  const open = proposals.length;
+  let html = `${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
+    <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}</div></div>
+    <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ghost" id="shareMenu">Compartir</button></div>`;
+  (d.days || []).forEach((day, di) => {
+    const kcal = (day.meals || []).reduce((s, m) => s + (Number(m.recipe?.kcal) || 0), 0);
+    html += `<div class="dayhead ${day.date === today ? 'today' : ''}"><h3>${esc(day.label || dayLabel(day.date))}</h3>${kcal ? `<span>≈ ${kcal} kcal/persona</span>` : ''}</div>`;
+    (day.meals || []).forEach((m, mi) => {
+      const r = m.recipe || {}, key = di + '-' + mi, hasProp = proposals.some(p => p.slot === key);
+      html += `<button class="dish" data-slot="${key}"><span class="meal">${esc(mealName(m.meal))}</span><span class="body">
+        <h4>${esc(r.name || 'Plato')}</h4><span class="meta">
+        ${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.kcal ? `<span class="chip">${r.kcal} kcal</span>` : ''}
+        ${r.leftovers ? `<span class="chip ok">♻ aprovecha</span>` : ''}${hasProp ? `<span class="chip warn">cambio propuesto</span>` : ''}</span></span><span class="go">›</span></button>`;
+    });
+  });
+  if (d.prep?.length) html += `<div class="prep"><h3>Para dejar preparado</h3><ol>${d.prep.map(p => `<li>${esc(p)}</li>`).join('')}</ol></div>`;
+  v.innerHTML = html;
+  $('gen').onclick = wizard;
+  $('shareMenu').onclick = shareMenu;
+  if ($('props')) $('props').onclick = proposalsSheet;
+  v.querySelectorAll('.dish').forEach(b => b.onclick = () => { const s = menuSlots().find(x => x.key === b.dataset.slot); if (s) recipeSheet(s.meal.recipe, s); });
+}
+function menuRange() {
+  const days = menu?.data?.days || []; if (!days.length) return '';
+  const a = new Date(days[0].date + 'T12:00:00'), b = new Date(days[days.length - 1].date + 'T12:00:00');
+  return days.length === 1 ? `${DAYN[a.getDay()]} ${a.getDate()} de ${MONTHS[a.getMonth()]}` : `Del ${a.getDate()} ${a.getMonth() !== b.getMonth() ? 'de ' + MONTHS[a.getMonth()] + ' ' : ''}al ${b.getDate()} de ${MONTHS[b.getMonth()]}`;
+}
+function shareMenu() {
+  const d = menu.data;
+  const txt = `🍽 ${d.title || 'Menú'} (${menuRange()})\n\n` + (d.days || []).map(day => `*${day.label || dayLabel(day.date)}*\n` +
+    (day.meals || []).map(m => `· ${mealName(m.meal)}: ${m.recipe?.name || ''}`).join('\n')).join('\n\n') + '\n\nHecho con Rancho';
+  share('Menú de Rancho', txt);
+}
+
+// ---------- asistente para preparar el menú
+function wizard() {
+  const s = settings();
+  const start = new Date(); start.setHours(12, 0, 0, 0);
+  const next = [...Array(14)].map((_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d; });
+  const isWeekend = d => d.getDay() === 0 || d.getDay() === 6;
+  const st = store.get('wizard', {});
+  const w = {
+    days: new Set(), meals: new Set(st.meals || s.meals), people: st.people || s.people, cuisines: new Set(st.cuisines || s.cuisines),
+    time: {}, budget: st.budget || 'normal', goal: st.goal || 'equilibrado', usePantry: st.usePantry ?? true, leftovers: st.leftovers ?? true,
+    batch: st.batch ?? false, notes: '',
+  };
+  // por defecto: de hoy (o mañana si es tarde) hasta el domingo
+  const first = new Date().getHours() >= 16 ? 1 : 0;
+  for (let i = first; i < first + 7; i++) w.days.add(isoDay(next[i]));
+  next.forEach(d => w.time[isoDay(d)] = isWeekend(d) ? 'sin prisa' : 'normal');
+  Object.assign(w.time, st.time || {});
+
+  const b = openSheet(`<h2>Preparar menú</h2>
+    <label>Días</label>
+    <div class="chips" style="margin-bottom:8px"><button class="pick" data-q="seven">7 días</button><button class="pick" data-q="rest">Hasta el domingo</button><button class="pick" data-q="next">Semana que viene</button><button class="pick" data-q="wk">Finde</button><button class="pick" data-q="none">Ninguno</button></div>
+    <div class="chips days" id="wDays">${next.map((d, i) => `<button class="pick" data-d="${isoDay(d)}">${i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : DAYN[d.getDay()].slice(0, 3)}<small>${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}</small></button>`).join('')}</div>
+    <label>Comidas de cada día</label>
+    <div class="chips" id="wMeals">${MEALS.map(([k, n]) => `<button class="pick" data-m="${k}">${n}</button>`).join('')}</div>
+    <label>Personas</label>
+    <div class="stepper"><button id="pMinus" aria-label="Menos">−</button><b id="pN"></b><button id="pPlus" aria-label="Más">+</button></div>
+    <label>Qué te apetece</label>
+    <div class="chips" id="wCuis">${CUISINES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
+    <label>Tiempo para cocinar cada día</label>
+    <div class="box" id="wTimes"></div>
+    <label>Presupuesto</label>
+    <div class="chips" id="wBudget">${['ajustado', 'normal', 'sin mirar'].map(x => `<button class="pick" data-b="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
+    <label>Objetivo</label>
+    <div class="chips" id="wGoal">${['equilibrado', 'ligero', 'alto en proteína', 'darse un capricho'].map(x => `<button class="pick" data-g="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
+    <div class="box" style="margin-top:16px">
+      <label class="switch" style="border-top:0"><span>Gastar lo de la despensa<small id="pantryHint"></small></span><input type="checkbox" id="wPantry"></label>
+      <label class="switch"><span>Aprovechar sobras<small>Lo que sobra de un plato vuelve en otro</small></span><input type="checkbox" id="wLeft"></label>
+      <label class="switch"><span>Cocinar por adelantado<small>Dejar cosas listas el domingo para entre semana</small></span><input type="checkbox" id="wBatch"></label>
+    </div>
+    <label for="wNotes">Algo más (opcional)</label>
+    <textarea id="wNotes" rows="2" placeholder="El jueves cenamos fuera, el sábado viene mi madre, quiero algo de horno…"></textarea>
+    <p class="soft" style="font-size:13px">${s.allergies || s.dislikes || s.diet !== 'Omnívora' ? `Se tendrá en cuenta: ${esc([s.diet !== 'Omnívora' ? s.diet : '', s.allergies ? 'alergias: ' + s.allergies : '', s.dislikes ? 'sin ' + s.dislikes : ''].filter(Boolean).join(' · '))}. ` : ''}<button class="btn link" id="wPrefs" style="padding:0;min-height:0">Alergias y gustos del hogar</button></p>
+    <div class="actions"><button class="btn accent" id="wGo">Preparar menú</button></div>`);
+
+  const paint = () => {
+    b.querySelectorAll('#wDays .pick').forEach(x => x.classList.toggle('on', w.days.has(x.dataset.d)));
+    b.querySelectorAll('#wMeals .pick').forEach(x => x.classList.toggle('on', w.meals.has(x.dataset.m)));
+    b.querySelectorAll('#wCuis .pick').forEach(x => x.classList.toggle('on', w.cuisines.has(x.dataset.c)));
+    b.querySelectorAll('#wBudget .pick').forEach(x => x.classList.toggle('on', x.dataset.b === w.budget));
+    b.querySelectorAll('#wGoal .pick').forEach(x => x.classList.toggle('on', x.dataset.g === w.goal));
+    b.querySelector('#pN').textContent = w.people;
+    const sel = [...w.days].sort();
+    b.querySelector('#wTimes').innerHTML = sel.length ? sel.map(d => `<div class="daytime" style="${d === sel[0] ? 'border-top:0' : ''}"><span>${dayLabel(d)}</span>
+      <select data-t="${d}">${['rápido', 'normal', 'sin prisa'].map(o => `<option ${w.time[d] === o ? 'selected' : ''} value="${o}">${o === 'rápido' ? 'Rápido · 20 min' : o === 'normal' ? 'Normal · 40 min' : 'Sin prisa'}</option>`).join('')}</select></div>`).join('')
+      : '<p class="soft">Elige al menos un día.</p>';
+    b.querySelectorAll('#wTimes select').forEach(x => x.onchange = () => (w.time[x.dataset.t] = x.value));
+    b.querySelector('#wGo').textContent = sel.length ? `Preparar menú · ${sel.length} ${sel.length === 1 ? 'día' : 'días'}` : 'Preparar menú';
+  };
+  b.querySelector('#wPantry').checked = w.usePantry; b.querySelector('#wLeft').checked = w.leftovers; b.querySelector('#wBatch').checked = w.batch;
+  b.querySelector('#pantryHint').textContent = pantryCount() ? `Tienes ${pantryCount()} cosas guardadas` : 'Ahora mismo está vacía';
+  b.querySelectorAll('#wDays .pick').forEach(x => x.onclick = () => { w.days.has(x.dataset.d) ? w.days.delete(x.dataset.d) : w.days.add(x.dataset.d); paint(); });
+  b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => {
+    w.days.clear();
+    if (x.dataset.q === 'seven') next.slice(first, first + 7).forEach(d => w.days.add(isoDay(d)));
+    if (x.dataset.q === 'rest') { for (const d of next) { w.days.add(isoDay(d)); if (d.getDay() === 0) break; } }
+    if (x.dataset.q === 'next') { const i = next.findIndex((d, k) => k > 0 && d.getDay() === 1); next.slice(i, i + 7).forEach(d => w.days.add(isoDay(d))); }
+    if (x.dataset.q === 'wk') { const i = next.findIndex(d => d.getDay() === 6); if (i >= 0) next.slice(i, i + 2).forEach(d => w.days.add(isoDay(d))); else w.days.add(isoDay(next[0])); }
+    paint();
+  });
+  b.querySelectorAll('#wMeals .pick').forEach(x => x.onclick = () => { w.meals.has(x.dataset.m) ? w.meals.delete(x.dataset.m) : w.meals.add(x.dataset.m); paint(); });
+  b.querySelectorAll('#wCuis .pick').forEach(x => x.onclick = () => { w.cuisines.has(x.dataset.c) ? w.cuisines.delete(x.dataset.c) : w.cuisines.add(x.dataset.c); paint(); });
+  b.querySelectorAll('#wBudget .pick').forEach(x => x.onclick = () => { w.budget = x.dataset.b; paint(); });
+  b.querySelectorAll('#wGoal .pick').forEach(x => x.onclick = () => { w.goal = x.dataset.g; paint(); });
+  b.querySelector('#pMinus').onclick = () => { w.people = Math.max(1, w.people - 1); paint(); };
+  b.querySelector('#pPlus').onclick = () => { w.people = Math.min(12, w.people + 1); paint(); };
+  b.querySelector('#wPrefs').onclick = () => prefsSheet();
+  b.querySelector('#wGo').onclick = async () => {
+    const days = [...w.days].sort();
+    if (!days.length) return toast('Elige al menos un día');
+    if (!w.meals.size) return toast('Elige al menos una comida');
+    w.usePantry = b.querySelector('#wPantry').checked; w.leftovers = b.querySelector('#wLeft').checked; w.batch = b.querySelector('#wBatch').checked;
+    w.notes = b.querySelector('#wNotes').value.trim();
+    store.set('wizard', { meals: [...w.meals], people: w.people, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal, usePantry: w.usePantry, leftovers: w.leftovers, batch: w.batch, time: w.time });
+    const mealOrder = MEALS.map(m => m[0]).filter(m => w.meals.has(m));
+    const payload = {
+      action: 'menu', people: w.people, meals: mealOrder, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal,
+      days: days.map(d => ({ date: d, label: dayLabel(d), time: w.time[d] })), leftovers: w.leftovers, batch: w.batch,
+      pantry: w.usePantry ? pantryNames() : [], notes: w.notes, month: MONTHS[new Date().getMonth()],
+      diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes,
+      avoid: recipes.slice(0, 40).map(r => r.data?.name).filter(Boolean),
+    };
+    closeSheet(); busy(true, `${days.length} ${days.length === 1 ? 'día' : 'días'} · ${mealOrder.length * days.length} platos. Tarda menos de un minuto.`);
+    try {
+      const res = await db.ai(payload);
+      await saveNewMenu(res, payload);
+      busy(false); tab = 'menu'; store.set('tab', tab); render(); scrollTo(0, 0);
+      toast('¡Menú listo! Y la lista de la compra también 🛒');
+    } catch (err) { busy(false); toast(errMsg(err), 5000); }
+  };
+  paint();
+}
+function fixRecipe(r, people) {
+  r = r || {};
+  r.id = r.id || uid(); r.servings = Number(r.servings) || people || 2;
+  r.ingredients = (r.ingredients || []).map(i => ({ name: String(i.name || ''), qty: i.qty == null || i.qty === '' ? null : Number(i.qty), unit: i.unit || '', section: SECTIONS.includes(i.section) ? i.section : 'Otros' }));
+  r.steps = (r.steps || []).map(s => typeof s === 'string' ? { text: s, timer_min: 0 } : { text: String(s.text || ''), timer_min: Number(s.timer_min) || 0 });
+  return r;
+}
+async function saveNewMenu(res, payload) {
+  const days = (res.days || []).map((d, i) => ({ date: d.date || payload.days[i]?.date, label: d.label || payload.days[i]?.label,
+    meals: (d.meals || []).map(m => ({ meal: m.meal, recipe: fixRecipe(m.recipe, payload.people) })) }));
+  const data = { title: res.title || 'Menú', note: res.note || '', prep: res.prep || [], days, params: payload };
+  if (menu) await db.update('rancho_menus', { id: menu.id }, { archived: true }).catch(() => {});
+  // cerrar propuestas del menú anterior
+  for (const p of proposals) await db.update('rancho_proposals', { id: p.id }, { status: 'rejected' }).catch(() => {});
+  proposals = [];
+  const rows = await db.insert('rancho_menus', [{ household_id: hh.id, title: data.title, data }]);
+  menu = rows[0];
+  // historial de recetas
+  const recs = days.flatMap(d => d.meals.map(m => ({ household_id: hh.id, id: m.recipe.id, data: m.recipe })));
+  if (recs.length) { await db.upsert('rancho_recipes', recs).catch(() => {}); recipes = [...recs.map(r => ({ ...r, fav: false })), ...recipes]; }
+  await rebuildList();
+  saveCache();
+}
+
+// ---------- lista de la compra a partir del menú
+function pantryNames() { return items.filter(i => i.kind === 'pantry').map(i => i.name + (i.qty ? ` (${i.qty})` : '')); }
+const pantryCount = () => items.filter(i => i.kind === 'pantry').length;
+const BASICS = ['sal', 'agua', 'pimienta', 'aceite de oliva', 'aceite', 'aceite de oliva virgen extra', 'agua caliente', 'hielo'];
+function inPantry(name) {
+  const n = norm(name);
+  return items.some(i => i.kind === 'pantry' && (norm(i.name) === n || n.includes(norm(i.name)) || norm(i.name).includes(n)));
+}
+async function rebuildList() {
+  if (!menu) return;
+  const agg = new Map();
+  for (const s of menuSlots()) {
+    const r = s.meal.recipe; const people = menu.data.params?.people || r.servings;
+    const f = (people || r.servings) / (r.servings || 1);
+    for (const i of r.ingredients || []) {
+      if (!i.name || BASICS.includes(norm(i.name))) continue;
+      const k = norm(i.name) + '|' + (i.unit || '');
+      const cur = agg.get(k) || { name: i.name, unit: i.unit, qty: 0, any: false, section: i.section, n: 0 };
+      if (i.qty != null && !isNaN(i.qty)) { cur.qty += i.qty * f; cur.any = true; }
+      cur.n++; agg.set(k, cur);
+    }
+  }
+  const tag = 'menu:' + menu.id;
+  const old = items.filter(i => i.kind === 'shop' && i.source.startsWith('menu:'));
+  const keepDone = new Set(old.filter(i => i.done && i.source === tag).map(i => norm(i.name)));
+  const rows = old.filter(i => !(i.done && i.source === tag)).map(i => ({ ...i, deleted: true }));
+  for (const a of agg.values()) {
+    if (keepDone.has(norm(a.name))) continue;
+    const have = inPantry(a.name);
+    if (have) continue;
+    rows.push({ id: uid(), kind: 'shop', name: a.name, qty: a.any ? fmtQty(a.qty, a.unit) : (a.unit || ''), section: a.section || 'Otros', done: false, deleted: false, source: tag });
+  }
+  await saveItems(rows);
+}
+
+// ------------------------------------------------------------------ RECETA
+function recipeSheet(r, slot) {
+  r = fixRecipe(r);
+  const saved = recipes.find(x => x.id === r.id);
+  let people = menu?.data?.params?.people && slot ? menu.data.params.people : r.servings;
+  const b = openSheet(`<div class="rc"><div class="rc-top"><span class="kicker">${slot ? esc(`${slot.day.label || dayLabel(slot.day.date)} · ${mealName(slot.meal.meal)}`) : esc(r.cuisine || 'Receta')}</span>
+    <h2>${esc(r.name)}</h2><div class="meta">${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.difficulty ? `<span class="chip">${esc(r.difficulty)}</span>` : ''}${r.cuisine && slot ? `<span class="chip">${esc(r.cuisine)}</span>` : ''}</div></div>
+    ${r.leftovers ? `<p class="tip" style="margin-top:14px">♻ ${esc(r.leftovers)}</p>` : ''}
+    <div class="nutri"><div><b>${r.kcal || '–'}</b><span>kcal</span></div><div><b>${r.protein ?? '–'}g</b><span>proteína</span></div><div><b>${r.carbs ?? '–'}g</b><span>hidratos</span></div><div><b>${r.fat ?? '–'}g</b><span>grasas</span></div></div>
+    <p class="soft" style="font-size:12px;margin:2px 0 0;text-align:center">Por ración, aproximado</p>
+    <div class="row" style="justify-content:space-between;margin-top:16px"><h3 style="margin:0">Ingredientes</h3>
+      <div class="stepper"><button id="sMinus" aria-label="Menos raciones">−</button><b id="sN"></b><button id="sPlus" aria-label="Más raciones">+</button></div></div>
+    <ul class="ing" id="ingList"></ul>
+    <h3>Cómo se hace</h3><ol class="steps">${r.steps.map(s => `<li>${esc(s.text)}${s.timer_min ? ` <span class="chip">⏱ ${s.timer_min} min</span>` : ''}</li>`).join('')}</ol>
+    ${r.tips ? `<p class="tip">💡 ${esc(r.tips)}</p>` : ''}
+    ${r.source?.title || r.source?.url ? `<p class="src">Inspirada en: ${r.source.url && /^https?:\/\//.test(r.source.url) ? `<a href="${esc(r.source.url)}" target="_blank" rel="noopener">${esc(r.source.title || r.source.url)}</a>` : esc(r.source.title)}</p>` : ''}
+    <div class="actions">
+      <button class="btn accent" id="rCook">👨‍🍳 Modo cocina</button>
+      ${slot ? `<button class="btn ghost" id="rSwap">🔄 Cambiar este plato</button>` : ''}
+      <div class="row"><button class="btn ghost grow" id="rFav">${saved?.fav ? '♥ En favoritas' : '♡ Guardar en favoritas'}</button><button class="btn ghost grow" id="rShare">Compartir</button></div>
+    </div></div>`);
+  const paintIng = () => {
+    b.querySelector('#sN').textContent = people + (people === 1 ? ' ración' : ' raciones');
+    const f = people / (r.servings || 1);
+    b.querySelector('#ingList').innerHTML = r.ingredients.map(i => `<li><b>${esc(fmtQty(i.qty, i.unit, f))}</b><span>${esc(i.name)}${inPantry(i.name) ? ' <span class="chip ok">en casa</span>' : ''}</span></li>`).join('');
+  };
+  b.querySelector('#sMinus').onclick = () => { people = Math.max(1, people - 1); paintIng(); };
+  b.querySelector('#sPlus').onclick = () => { people = Math.min(20, people + 1); paintIng(); };
+  b.querySelector('#rCook').onclick = () => { closeSheet(); cookMode(r, people); };
+  b.querySelector('#rShare').onclick = () => {
+    const f = people / (r.servings || 1);
+    share(r.name, `🍽 ${r.name} (${people} raciones${r.time_min ? ', ' + r.time_min + ' min' : ''})\n\nINGREDIENTES\n${r.ingredients.map(i => `· ${fmtQty(i.qty, i.unit, f)} ${i.name}`).join('\n')}\n\nPREPARACIÓN\n${r.steps.map((s, k) => `${k + 1}. ${s.text}`).join('\n')}\n\nHecho con Rancho`);
+  };
+  b.querySelector('#rFav').onclick = async () => {
+    const fav = !(recipes.find(x => x.id === r.id)?.fav);
+    try {
+      await db.upsert('rancho_recipes', [{ household_id: hh.id, id: r.id, data: r, fav }]);
+      const ex = recipes.find(x => x.id === r.id); if (ex) ex.fav = fav; else recipes.unshift({ id: r.id, data: r, fav });
+      b.querySelector('#rFav').textContent = fav ? '♥ En favoritas' : '♡ Guardar en favoritas'; saveCache();
+      toast(fav ? 'Guardada en favoritas' : 'Quitada de favoritas');
+    } catch (err) { toast(errMsg(err)); }
+  };
+  if (slot) b.querySelector('#rSwap').onclick = () => swapSheet(slot);
+  paintIng();
+}
+
+// ---------- modo cocina
+let wake = null, cookTimer = null;
+function closeCook() {
+  $('cook').hidden = true; document.body.style.overflow = '';
+  clearInterval(cookTimer); cookTimer = null;
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+}
+async function cookMode(r, people) {
+  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {}
+  const f = people / (r.servings || 1);
+  const steps = [{ ing: true }, ...r.steps];
+  let i = 0, left = 0, ringing = false;
+  const c = $('cook'); c.hidden = false; document.body.style.overflow = 'hidden';
+  const beep = () => {
+    try { const a = new (window.AudioContext || window.webkitAudioContext)(); [0, .35, .7].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(.25, a.currentTime + t); o.start(a.currentTime + t); o.stop(a.currentTime + t + .2); }); } catch {}
+    navigator.vibrate?.([300, 150, 300, 150, 300]);
+  };
+  const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const draw = () => {
+    const s = steps[i];
+    c.innerHTML = `<div class="bar"><b>${esc(r.name)}</b><button class="btn sm ghost" id="cX">Salir</button></div>
+      <div class="prog"><i style="width:${(i / (steps.length - 1)) * 100}%"></i></div>
+      <div class="stage">${s.ing ? `<span class="num">Antes de empezar · ${people} raciones</span><div class="txt">Prepara esto:</div>
+        <ul class="ings">${r.ingredients.map(x => `<li>${esc(fmtQty(x.qty, x.unit, f))} ${esc(x.name)}</li>`).join('')}</ul>`
+        : `<span class="num">Paso ${i} de ${steps.length - 1}</span><div class="txt">${esc(s.text)}</div>
+        ${s.timer_min ? `<div class="timer ${ringing ? 'ring' : ''}" id="tBox"><b id="tLeft">${fmt(left || s.timer_min * 60)}</b><span class="grow">${cookTimer ? 'En marcha' : ringing ? '¡Listo!' : 'Temporizador'}</span><button class="btn sm ${cookTimer ? 'ghost' : 'primary'}" id="tBtn">${cookTimer ? 'Parar' : ringing ? 'Vale' : 'Empezar'}</button></div>` : ''}`}</div>
+      <div class="nav"><button class="btn ghost" id="cPrev" ${i === 0 ? 'disabled' : ''}>Atrás</button><button class="btn ${i === steps.length - 1 ? 'accent' : 'primary'}" id="cNext">${i === 0 ? 'Empezar' : i === steps.length - 1 ? '¡Hecho! 🎉' : 'Siguiente'}</button></div>`;
+    c.querySelector('#cX').onclick = closeCook;
+    c.querySelector('#cPrev').onclick = () => { if (i > 0) { stop(); i--; draw(); } };
+    c.querySelector('#cNext').onclick = async () => {
+      if (i < steps.length - 1) { stop(); i++; draw(); return; }
+      closeCook(); toast('¡Que aproveche! 🍽');
+      const ex = recipes.find(x => x.id === r.id);
+      if (ex && hh) db.update('rancho_recipes', { household_id: hh.id, id: r.id }, { cooked: (ex.cooked || 0) + 1 }).then(() => { ex.cooked = (ex.cooked || 0) + 1; }).catch(() => {});
+    };
+    const tb = c.querySelector('#tBtn');
+    if (tb) tb.onclick = () => {
+      if (ringing) { ringing = false; left = 0; draw(); return; }
+      if (cookTimer) { stop(); draw(); return; }
+      left = left || s.timer_min * 60;
+      cookTimer = setInterval(() => {
+        left--; const el = $('tLeft'); if (el) el.textContent = fmt(Math.max(0, left));
+        if (left <= 0) { clearInterval(cookTimer); cookTimer = null; ringing = true; beep(); draw(); }
+      }, 1000);
+      draw();
+    };
+  };
+  const stop = () => { clearInterval(cookTimer); cookTimer = null; left = 0; ringing = false; };
+  draw();
+}
+
+// ------------------------------------------------------------------ CAMBIAR UN PLATO (colaborativo)
+function swapSheet(slot) {
+  const r = slot.meal.recipe;
+  let reason = '';
+  const b = openSheet(`<h2>Cambiar plato</h2><p class="soft">${esc(slot.day.label || dayLabel(slot.day.date))} · ${esc(mealName(slot.meal.meal))}: <b>${esc(r.name)}</b></p>
+    <label>¿Qué prefieres?</label>
+    <div class="chips" id="why">${['Algo distinto', 'Más rápido', 'Más ligero', 'Sin carne', 'Con pescado', 'De cuchara', 'Más barato', 'Que guste a los niños'].map(x => `<button class="pick" data-w="${x}">${x}</button>`).join('')}</div>
+    <label for="whyTxt">O dilo con tus palabras</label><input id="whyTxt" placeholder="Me apetece pasta, algo al horno…">
+    <div class="actions"><button class="btn accent" id="sGo">Buscar otro plato</button></div>`);
+  b.querySelectorAll('#why .pick').forEach(x => x.onclick = () => { reason = reason === x.dataset.w ? '' : x.dataset.w; b.querySelectorAll('#why .pick').forEach(y => y.classList.toggle('on', y.dataset.w === reason)); });
+  b.querySelector('#sGo').onclick = async () => {
+    const s = settings(), p = menu.data.params || {};
+    const txt = [reason, b.querySelector('#whyTxt').value.trim()].filter(Boolean).join('. ');
+    closeSheet(); busy(true, 'Buscando una alternativa…');
+    try {
+      const res = await db.ai({ action: 'swap', meal: mealName(slot.meal.meal).toLowerCase(), label: slot.day.label, current: r.name, people: p.people || r.servings,
+        time: p.days?.find(d => d.date === slot.day.date)?.time || 'normal', cuisines: p.cuisines, reason: txt,
+        avoid: menuSlots().map(x => x.meal.recipe?.name).filter(Boolean), pantry: pantryNames(),
+        diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, month: MONTHS[new Date().getMonth()] });
+      busy(false); swapPreview(slot, fixRecipe(res.recipe, p.people), txt);
+    } catch (err) { busy(false); toast(errMsg(err), 5000); }
+  };
+}
+function swapPreview(slot, nr, why) {
+  const alone = members.length <= 1;
+  const b = openSheet(`<span class="kicker">Propuesta</span><h2>${esc(nr.name)}</h2>
+    <div class="meta">${nr.time_min ? `<span class="chip">⏱ ${nr.time_min} min</span>` : ''}${nr.kcal ? `<span class="chip">${nr.kcal} kcal</span>` : ''}${nr.difficulty ? `<span class="chip">${esc(nr.difficulty)}</span>` : ''}</div>
+    <p class="soft">En lugar de <s>${esc(slot.meal.recipe.name)}</s></p>
+    <p>${nr.ingredients.slice(0, 8).map(i => esc(i.name)).join(', ')}${nr.ingredients.length > 8 ? '…' : ''}</p>
+    ${alone ? '' : `<label for="pNote">Mensaje para el resto (opcional)</label><input id="pNote" placeholder="¿Os parece mejor esto?" maxlength="140">`}
+    <div class="actions">
+      <button class="btn accent" id="pOk">${alone ? 'Poner este plato' : 'Proponer al hogar'}</button>
+      ${alone ? '' : '<button class="btn ghost" id="pNow">Cambiarlo ya, sin votar</button>'}
+      <button class="btn ghost" id="pView">Ver la receta entera</button>
+      <button class="btn link" id="pOther">Prefiero otro</button>
+    </div>`);
+  b.querySelector('#pView').onclick = () => { const back = () => swapPreview(slot, nr, why); recipeSheet(nr); sheetClose = back; };
+  b.querySelector('#pOther').onclick = () => swapSheet(slot);
+  const apply = async () => { closeSheet(); try { await applySwap(slot.key, nr); toast('Plato cambiado. La lista de la compra se ha actualizado'); } catch (err) { toast(errMsg(err)); } };
+  b.querySelector('#pOk').onclick = alone ? apply : async () => {
+    try {
+      await db.insert('rancho_proposals', [{ household_id: hh.id, menu_id: menu.id, slot: slot.key, old_name: slot.meal.recipe.name, recipe: nr,
+        note: b.querySelector('#pNote').value.trim() || why || '', created_by_name: myName(), votes: { [session.user.id]: { v: 'si', n: myName() } } }]);
+      closeSheet(); await refresh(false); toast('Propuesta enviada. Se cambia cuando la apoye la mayoría');
+    } catch (err) { toast(errMsg(err)); }
+  };
+  if (!alone) b.querySelector('#pNow').onclick = () => confirmSheet('¿Cambiar sin votar?', 'El plato se cambiará para todo el hogar ahora mismo.', 'Cambiar ya', apply, false);
+}
+async function applySwap(key, nr) {
+  // recargar el menú por si alguien lo cambió mientras tanto
+  const fresh = await db.select('rancho_menus', { id: menu.id });
+  if (fresh && fresh[0]) menu = fresh[0];
+  const [di, mi] = key.split('-').map(Number);
+  const data = structuredClone(menu.data);
+  if (!data.days?.[di]?.meals?.[mi]) throw new Error('Ese plato ya no está en el menú');
+  data.days[di].meals[mi].recipe = nr;
+  const rows = await db.update('rancho_menus', { id: menu.id }, { data });
+  menu = rows?.[0] || { ...menu, data };
+  await db.upsert('rancho_recipes', [{ household_id: hh.id, id: nr.id, data: nr }]).catch(() => {});
+  if (!recipes.some(x => x.id === nr.id)) recipes.unshift({ id: nr.id, data: nr, fav: false });
+  await rebuildList(); saveCache(); render();
+}
+function proposalsSheet() {
+  const n = Math.max(1, members.length);
+  const b = openSheet(`<h2>Propuestas de cambio</h2><p class="soft">Un cambio se aplica cuando lo apoya la mayoría del hogar (${Math.floor(n / 2) + 1} de ${n}).</p>
+    ${proposals.map(p => {
+      const votes = Object.values(p.votes || {}), mine = (p.votes || {})[session.user.id];
+      const slot = menuSlots().find(s => s.key === p.slot);
+      return `<div class="prop" data-id="${p.id}"><b>${esc(p.created_by_name || 'Alguien')}</b> propone para <b>${esc(slot ? (slot.day.label || dayLabel(slot.day.date)) + ' · ' + mealName(slot.meal.meal) : 'un plato')}</b>
+        ${p.note ? `<p style="margin:6px 0">“${esc(p.note)}”</p>` : ''}
+        <div class="vs"><div><s>${esc(p.old_name)}</s></div><span>→</span><div><b>${esc(p.recipe?.name)}</b></div></div>
+        <div class="votes">${votes.map(v => `<span class="chip ${v.v === 'si' ? 'ok' : 'warn'}">${v.v === 'si' ? '👍' : '👎'} ${esc(v.n)}</span>`).join('')}</div>
+        <div class="row wrap"><button class="btn sm ${mine?.v === 'si' ? 'primary' : 'ghost'}" data-v="si">👍 A favor</button><button class="btn sm ${mine?.v === 'no' ? 'accent' : 'ghost'}" data-v="no">👎 En contra</button><button class="btn sm link" data-see>Ver receta</button>
+        ${p.created_by === session.user.id ? '<button class="btn sm link" data-cancel>Retirar</button>' : ''}</div></div>`;
+    }).join('') || '<p class="empty">No hay propuestas abiertas.</p>'}`);
+  b.querySelectorAll('.prop').forEach(el => {
+    const p = proposals.find(x => x.id === el.dataset.id);
+    el.querySelectorAll('[data-v]').forEach(x => x.onclick = () => vote(p, x.dataset.v));
+    el.querySelector('[data-see]').onclick = () => { recipeSheet(p.recipe); sheetClose = proposalsSheet; };
+    const cancel = el.querySelector('[data-cancel]');
+    if (cancel) cancel.onclick = async () => { try { await db.update('rancho_proposals', { id: p.id }, { status: 'rejected' }); await refresh(false); proposals.length ? proposalsSheet() : closeSheet(); } catch (err) { toast(errMsg(err)); } };
+  });
+}
+async function vote(p, v) {
+  try {
+    const fresh = (await db.select('rancho_proposals', { id: p.id }))?.[0] || p;
+    if (fresh.status !== 'open') { await refresh(false); return toast('Esa propuesta ya se ha cerrado'); }
+    const votes = { ...(fresh.votes || {}), [session.user.id]: { v, n: myName() } };
+    const n = Math.max(1, members.length), yes = Object.values(votes).filter(x => x.v === 'si').length, no = Object.values(votes).filter(x => x.v === 'no').length;
+    let status = 'open';
+    if (yes > n / 2) status = 'applied'; else if (no >= n / 2) status = 'rejected';
+    await db.update('rancho_proposals', { id: p.id }, { votes, status });
+    if (status === 'applied') { await applySwap(p.slot, fixRecipe(p.recipe)); toast('¡Aprobado! Plato cambiado'); }
+    else if (status === 'rejected') toast('Propuesta rechazada');
+    else toast('Voto guardado');
+    await refresh(false);
+    proposals.length ? proposalsSheet() : closeSheet();
+  } catch (err) { toast(errMsg(err)); }
+}
+
+// ------------------------------------------------------------------ LISTA DE LA COMPRA
+function renderList() {
+  const shop = items.filter(i => i.kind === 'shop');
+  const pend = shop.filter(i => !i.done), done = shop.filter(i => i.done);
+  const v = $('view');
+  let html = `<div class="head"><div><span class="kicker">${pend.length ? `${pend.length} por comprar` : 'Todo comprado'}</span><h2>Lista de la compra</h2></div></div>
+    <form class="addrow" id="addShop"><input id="shopIn" placeholder="Añadir: leche, 6 huevos…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>
+    <div class="toolbar">${shop.length ? '<button class="btn sm ghost" id="shareList">Compartir</button>' : ''}${done.length ? `<button class="btn sm ghost" id="toPantry">Pasar comprados a la despensa (${done.length})</button>` : ''}${menu ? '<button class="btn sm ghost" id="rebuild">Rehacer desde el menú</button>' : ''}</div>`;
+  if (!shop.length) html += `<div class="empty"><b>La lista está vacía</b>${menu ? 'Pulsa «Rehacer desde el menú» o añade cosas a mano.' : 'Cuando prepares un menú, aquí aparecerá todo lo que hay que comprar.'}</div>`;
+  const groups = SECTIONS.map(s => [s, pend.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s)]).filter(g => g[1].length);
+  for (const [s, list] of groups) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(itemRow).join('')}</div>`;
+  if (done.length) html += `<div class="group"><span>Comprado</span><button class="btn link" id="clearDone" style="min-height:0;padding:0;font-size:13px">Borrar comprados</button></div><div class="items">${done.map(itemRow).join('')}</div>`;
+  v.innerHTML = html;
+  bindItems(v);
+  $('addShop').onsubmit = e => { e.preventDefault(); addManual('shop', $('shopIn').value); $('shopIn').value = ''; };
+  if ($('shareList')) $('shareList').onclick = () => share('Lista de la compra', '🛒 Lista de la compra\n\n' + groups.map(([s, l]) => `*${s}*\n` + l.map(i => `☐ ${i.name}${i.qty ? ' — ' + i.qty : ''}`).join('\n')).join('\n\n') + '\n\nHecho con Rancho');
+  if ($('toPantry')) $('toPantry').onclick = async () => {
+    await saveItems(done.map(i => ({ ...i, kind: 'pantry', done: false, source: 'compra' }))); render(); toast('Guardado en la despensa');
+  };
+  if ($('clearDone')) $('clearDone').onclick = () => confirmSheet('¿Borrar lo comprado?', `Se quitan ${done.length} cosas de la lista para todo el hogar.`, 'Borrar', async () => { await saveItems(done.map(i => ({ ...i, deleted: true }))); render(); });
+  if ($('rebuild')) $('rebuild').onclick = () => confirmSheet('¿Rehacer la lista?', 'Se vuelve a calcular lo que falta para el menú, quitando lo que ya tienes en la despensa. Lo que añadiste a mano se queda.', 'Rehacer', async () => { await rebuildList(); render(); toast('Lista actualizada'); }, false);
+}
+function itemRow(i) {
+  return `<div class="item ${i.done ? 'done' : ''}" data-id="${esc(i.id)}"><button class="tick" aria-label="${i.done ? 'Desmarcar' : 'Marcar'}" data-tick></button>
+    <span class="name">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Quitar" data-del>×</button></div>`;
+}
+function bindItems(root) {
+  root.querySelectorAll('.item').forEach(el => {
+    const it = () => items.find(x => x.id === el.dataset.id);
+    const t = el.querySelector('[data-tick]'); if (t) t.onclick = async () => { await saveItems([{ ...it(), done: !it().done }]); render(); };
+    el.querySelector('[data-del]').onclick = async () => { const i = it(); await saveItems([{ ...i, deleted: true }]); render(); toast('Quitado', 3000, { label: 'Deshacer', fn: async () => { await saveItems([{ ...i, deleted: false }]); render(); } }); };
+  });
+}
+function guessSection(name) {
+  const n = norm(name);
+  const rules = [['Fruta y verdura', /tomat|lechug|cebol|ajo|patat|zanahor|pimient|calabac|berenj|manzan|platan|naranj|limon|fresa|uva|pera|kiwi|espinac|brocol|coliflor|puerro|pepino|aguacat|champi|seta|judia verde|fruta|verdura|perejil|cilantro|albahaca/],
+    ['Carne', /pollo|ternera|cerdo|lomo|chuleta|carne|pavo|cordero|hamburg|salchich|bacon|jamon|chorizo|costilla|solomillo/],
+    ['Pescado', /merluza|salmon|atun|bacalao|gamba|langostin|pescado|sardin|boqueron|calamar|sepia|mejillon|almeja|dorada|lubina|pulpo/],
+    ['Lácteos y huevos', /leche|yogur|queso|huevo|nata|mantequilla|kefir/],
+    ['Panadería', /pan|tortilla de trigo|bolleria|baguette/],
+    ['Congelados', /congelad|helado/],
+    ['Bebidas', /agua|zumo|cerveza|vino|refresco|cafe|te /],
+    ['Especias y salsas', /sal$|pimienta|oregano|comino|pimenton|curry|salsa|mostaza|mayonesa|ketchup|vinagre|especia|canela/]];
+  for (const [s, re] of rules) if (re.test(n)) return s;
+  return 'Despensa';
+}
+function addManual(kind, text) {
+  const t = String(text || '').trim(); if (!t) return;
+  const m = t.match(/^(\d+[.,]?\d*\s*(?:kg|g|gr|l|ml|ud|uds|unidades|paquetes?|latas?|botes?|docenas?)?)\s+(?:de\s+)?(.+)$/i);
+  const name = m ? m[2] : t, qty = m ? m[1] : '';
+  saveItems([{ id: uid(), kind, name: name[0].toUpperCase() + name.slice(1), qty, section: guessSection(name), done: false, deleted: false, source: 'mano' }]).then(render);
+}
+
+// ------------------------------------------------------------------ DESPENSA (+ ticket)
+function renderPantry() {
+  const pan = items.filter(i => i.kind === 'pantry');
+  let html = `<div class="head"><div><span class="kicker">${pan.length ? `${pan.length} cosas en casa` : 'Lo que tienes en casa'}</span><h2>Despensa</h2><p>El menú gasta primero lo que hay aquí.</p></div></div>
+    <button class="btn accent wide" id="ticketBtn">📷 Foto del ticket de la compra</button>
+    <form class="addrow" id="addPan"><input id="panIn" placeholder="Tengo… 2 calabacines, arroz…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>`;
+  if (!pan.length) html += `<div class="empty"><b>No hay nada apuntado</b>Haz una foto al ticket al volver del súper o apunta lo que tengas en la nevera.</div>`;
+  for (const s of SECTIONS) {
+    const list = pan.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s);
+    if (list.length) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="name">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('')}</div>`;
+  }
+  if (pan.length) html += `<div class="toolbar" style="margin-top:14px"><button class="btn sm ghost" id="useNow">Preparar menú con esto</button><button class="btn sm link" id="emptyPan">Vaciar despensa</button></div>`;
+  $('view').innerHTML = html;
+  bindItems($('view'));
+  $('addPan').onsubmit = e => { e.preventDefault(); addManual('pantry', $('panIn').value); $('panIn').value = ''; };
+  $('ticketBtn').onclick = () => $('ticketInput').click();
+  if ($('useNow')) $('useNow').onclick = wizard;
+  if ($('emptyPan')) $('emptyPan').onclick = () => confirmSheet('¿Vaciar la despensa?', 'Se borra todo lo apuntado, para todo el hogar.', 'Vaciar', async () => { await saveItems(pan.map(i => ({ ...i, deleted: true }))); render(); });
+}
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+$('ticketInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  busy(true, 'Leyendo el ticket…');
+  try {
+    const res = await db.ai({ action: 'ticket', image: await shrink(f), mime: 'image/jpeg' });
+    busy(false);
+    if (!res.items?.length) return toast(res.error || 'No he podido leer productos en esa foto. Prueba con más luz y el ticket estirado.', 5000);
+    ticketReview(res);
+  } catch (err) { busy(false); toast(errMsg(err), 5000); }
+};
+function ticketReview(res) {
+  const list = res.items.map(i => ({ ...i, on: true, section: SECTIONS.includes(i.section) ? i.section : guessSection(i.name) }));
+  const b = openSheet(`<h2>Del ticket a la despensa</h2><p class="soft">${esc([res.store, res.date].filter(Boolean).join(' · '))}${res.store || res.date ? ' · ' : ''}${list.length} productos. Quita lo que no quieras guardar.</p>
+    <div class="items" id="tkList">${list.map((i, k) => `<div class="item done" data-k="${k}"><button class="tick" data-tick></button><span class="name">${esc(i.name)}</span><span class="qty">${esc(i.qty || '')}</span></div>`).join('')}</div>
+    <label class="switch" style="margin-top:8px"><span>Tachar de la lista de la compra<small>Lo que coincida se marca como comprado</small></span><input type="checkbox" id="tkShop" checked></label>
+    <div class="actions"><button class="btn accent" id="tkOk">Guardar en la despensa</button></div>`);
+  b.querySelectorAll('#tkList .item').forEach(el => {
+    const style = () => { el.classList.toggle('done', list[el.dataset.k].on); el.querySelector('.name').style.textDecoration = list[el.dataset.k].on ? 'none' : 'line-through'; };
+    el.querySelector('[data-tick]').onclick = () => { list[el.dataset.k].on = !list[el.dataset.k].on; style(); };
+    style();
+  });
+  b.querySelector('#tkOk').onclick = async () => {
+    const chosen = list.filter(i => i.on);
+    const rows = chosen.map(i => ({ id: uid(), kind: 'pantry', name: i.name, qty: i.qty || '', section: i.section, done: false, deleted: false, source: 'ticket' }));
+    if (b.querySelector('#tkShop').checked) {
+      for (const s of items.filter(i => i.kind === 'shop' && !i.done)) {
+        const n = norm(s.name);
+        if (chosen.some(c => { const m = norm(c.name); return m === n || m.includes(n) || n.includes(m); })) rows.push({ ...s, done: true });
+      }
+    }
+    closeSheet(); await saveItems(rows); render(); toast(`${chosen.length} productos guardados en la despensa`);
+  };
+}
+
+// ------------------------------------------------------------------ RECETAS (favoritas e historial)
+let recFilter = 'all', recSearch = '';
+function renderRecipes() {
+  const list = recipes.filter(r => r.data?.name && (recFilter === 'all' || r.fav) && (!recSearch || norm(r.data.name + ' ' + (r.data.ingredients || []).map(i => i.name).join(' ')).includes(norm(recSearch))));
+  $('view').innerHTML = `<div class="head"><div><span class="kicker">${recipes.length} recetas</span><h2>Recetas</h2><p>Todo lo que ha pasado por tus menús.</p></div></div>
+    <input class="search" id="rSearch" type="search" placeholder="Buscar plato o ingrediente" value="${esc(recSearch)}">
+    <div class="seg"><button data-f="all" class="${recFilter === 'all' ? 'on' : ''}">Todas</button><button data-f="fav" class="${recFilter === 'fav' ? 'on' : ''}">♥ Favoritas</button></div>
+    <div id="rList">${list.map(r => `<button class="dish" data-id="${esc(r.id)}"><span class="body"><h4>${r.fav ? '♥ ' : ''}${esc(r.data.name)}</h4><span class="meta">
+      ${r.data.time_min ? `<span class="chip">⏱ ${r.data.time_min} min</span>` : ''}${r.data.cuisine ? `<span class="chip">${esc(r.data.cuisine)}</span>` : ''}${r.cooked ? `<span class="chip ok">cocinada ${r.cooked}×</span>` : ''}</span></span><span class="go">›</span></button>`).join('')
+      || `<div class="empty"><b>${recipes.length ? 'Nada por aquí' : 'Aún no hay recetas'}</b>${recipes.length ? 'Prueba con otra búsqueda.' : 'Cuando prepares tu primer menú, sus recetas se guardan aquí.'}</div>`}</div>`;
+  const s = $('rSearch');
+  s.oninput = () => { recSearch = s.value; const pos = s.selectionStart; renderRecipes(); const n = $('rSearch'); n.focus(); n.setSelectionRange(pos, pos); };
+  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { recFilter = b.dataset.f; renderRecipes(); });
+  document.querySelectorAll('#rList .dish').forEach(b => b.onclick = () => recipeSheet(recipes.find(r => r.id === b.dataset.id).data));
+}
+
+// ------------------------------------------------------------------ HOGAR, PREFERENCIAS, CUENTA
+function householdSheet() {
+  const link = location.origin + location.pathname + '?unirse=' + hh.code;
+  const b = openSheet(`<h2>${esc(hh.name)}</h2>
+    <label>Quién está</label><div class="box">${members.map(m => `<div class="person"><span class="avatar">${esc(initials(m.name))}</span><span class="grow">${esc(m.name || 'Sin nombre')}${m.user_id === session.user.id ? '<span class="tag">Tú</span>' : ''}</span></div>`).join('')}</div>
+    <label>Invitar</label><div class="code">${esc(hh.code)}</div>
+    <p class="soft" style="font-size:14px">Quien tenga cuenta en Rancho puede entrar con este código o con el enlace.</p>
+    <div class="actions">
+      <button class="btn primary" id="inv">Enviar invitación</button>
+      <button class="btn ghost" id="prefs">Alergias, gustos y personas</button>
+      ${households.length > 1 ? '<button class="btn ghost" id="switch">Cambiar de hogar</button>' : ''}
+      <button class="btn ghost" id="newHH2">Crear o unirme a otro hogar</button>
+      <div class="row" style="font-size:14px"><button class="btn link grow" id="rename">Renombrar</button><button class="btn link grow" id="newCode">Cambiar código</button><button class="btn link grow" id="leave">Salir del hogar</button></div>
+    </div>`);
+  b.querySelector('#inv').onclick = () => share('Únete a mi hogar en Rancho', `Te invito a «${hh.name}» en Rancho, para compartir el menú y la lista de la compra. Código: ${hh.code}`, link);
+  b.querySelector('#prefs').onclick = () => prefsSheet();
+  if (b.querySelector('#switch')) b.querySelector('#switch').onclick = () => {
+    const s = openSheet(`<h2>Mis hogares</h2><div class="actions">${households.map(h => `<button class="btn ${h.id === hh.id ? 'primary' : 'ghost'}" data-h="${h.id}">${esc(h.name)}</button>`).join('')}</div>`);
+    s.querySelectorAll('[data-h]').forEach(x => x.onclick = async () => { hh = households.find(h => h.id === x.dataset.h); store.set('hh', hh.id); closeSheet(); loadCache(); render(); await refresh(false); });
+  };
+  b.querySelector('#newHH2').onclick = () => {
+    const s = openSheet(`<h2>Otro hogar</h2><label for="nh">Crear uno nuevo</label><div class="addrow"><input id="nh" placeholder="Nombre" maxlength="60"><button class="btn primary" id="nhOk">Crear</button></div>
+      <label for="jc">O unirme con un código</label><div class="addrow"><input id="jc" placeholder="Código" maxlength="6" autocapitalize="characters"><button class="btn primary" id="jcOk">Unirme</button></div>`);
+    s.querySelector('#nhOk').onclick = async () => { try { const id = await db.rpc('rancho_create_household', { p_name: s.querySelector('#nh').value }); store.set('hh', id); hh = null; closeSheet(); await loadHouseholds(); menu = null; items = []; recipes = []; proposals = []; await refresh(false); } catch (err) { toast(errMsg(err)); } };
+    s.querySelector('#jcOk').onclick = () => doJoin(s.querySelector('#jc').value);
+  };
+  b.querySelector('#rename').onclick = () => {
+    const s = openSheet(`<h2>Renombrar hogar</h2><input id="rn" value="${esc(hh.name)}" maxlength="60"><div class="actions"><button class="btn primary" id="rnOk">Guardar</button></div>`);
+    s.querySelector('#rnOk').onclick = async () => { try { await db.update('rancho_households', { id: hh.id }, { name: s.querySelector('#rn').value.trim() || 'Mi casa' }); closeSheet(); await refresh(false); } catch (err) { toast(errMsg(err)); } };
+  };
+  b.querySelector('#newCode').onclick = () => confirmSheet('¿Cambiar el código?', 'El código y el enlace de invitación anteriores dejarán de funcionar. Quien ya está dentro sigue dentro.', 'Cambiar', async () => { try { await db.rpc('rancho_new_code', { h: hh.id }); await refresh(false); householdSheet(); } catch (err) { toast(errMsg(err)); } }, false);
+  b.querySelector('#leave').onclick = () => confirmSheet('¿Salir del hogar?', members.length > 1 ? 'Dejarás de ver su menú y su lista. Puedes volver con el código.' : 'Eres la única persona: el hogar se borrará con su menú, su lista y sus recetas.', 'Salir', async () => {
+    try { await db.rpc('rancho_leave', { h: hh.id }); store.set('hh', null); hh = null; await loadHouseholds(); menu = null; items = []; recipes = []; proposals = []; render(); if (hh) refresh(false); } catch (err) { toast(errMsg(err)); }
+  });
+}
+function prefsSheet(first = false) {
+  const s = settings();
+  const st = { meals: new Set(s.meals), cuisines: new Set(s.cuisines), diet: s.diet, people: s.people };
+  const b = openSheet(`<h2>${first ? '¡Hogar creado! Cuéntame un poco' : 'Gustos del hogar'}</h2>
+    <p class="soft">Se aplica a todos los menús de ${esc(hh.name)}.</p>
+    <label>Personas que suelen comer</label><div class="stepper"><button id="ppM">−</button><b id="ppN"></b><button id="ppP">+</button></div>
+    <label>Alimentación</label><div class="chips" id="pDiet">${DIETS.map(d => `<button class="pick" data-d="${d}">${d}</button>`).join('')}</div>
+    <label for="pAll">Alergias e intolerancias</label><input id="pAll" value="${esc(s.allergies)}" placeholder="frutos secos, marisco…" maxlength="200">
+    <label for="pDis">No nos gusta</label><input id="pDis" value="${esc(s.dislikes)}" placeholder="coliflor, hígado, picante…" maxlength="200">
+    <label>Comidas que solemos planificar</label><div class="chips" id="pMeals">${MEALS.map(([k, n]) => `<button class="pick" data-m="${k}">${n}</button>`).join('')}</div>
+    <label>Cocina favorita</label><div class="chips" id="pCuis">${CUISINES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
+    <div class="actions"><button class="btn primary" id="pOk">Guardar</button></div>`);
+  const paint = () => {
+    b.querySelector('#ppN').textContent = st.people;
+    b.querySelectorAll('#pDiet .pick').forEach(x => x.classList.toggle('on', x.dataset.d === st.diet));
+    b.querySelectorAll('#pMeals .pick').forEach(x => x.classList.toggle('on', st.meals.has(x.dataset.m)));
+    b.querySelectorAll('#pCuis .pick').forEach(x => x.classList.toggle('on', st.cuisines.has(x.dataset.c)));
+  };
+  b.querySelector('#ppM').onclick = () => { st.people = Math.max(1, st.people - 1); paint(); };
+  b.querySelector('#ppP').onclick = () => { st.people = Math.min(12, st.people + 1); paint(); };
+  b.querySelectorAll('#pDiet .pick').forEach(x => x.onclick = () => { st.diet = x.dataset.d; paint(); });
+  b.querySelectorAll('#pMeals .pick').forEach(x => x.onclick = () => { st.meals.has(x.dataset.m) ? st.meals.delete(x.dataset.m) : st.meals.add(x.dataset.m); paint(); });
+  b.querySelectorAll('#pCuis .pick').forEach(x => x.onclick = () => { st.cuisines.has(x.dataset.c) ? st.cuisines.delete(x.dataset.c) : st.cuisines.add(x.dataset.c); paint(); });
+  b.querySelector('#pOk').onclick = async () => {
+    const ns = { ...hh.settings, people: st.people, diet: st.diet, allergies: b.querySelector('#pAll').value.trim(), dislikes: b.querySelector('#pDis').value.trim(), meals: [...st.meals], cuisines: [...st.cuisines] };
+    try { await db.update('rancho_households', { id: hh.id }, { settings: ns }); hh.settings = ns; store.set('wizard', null); saveCache(); closeSheet(); toast('Guardado'); render(); }
+    catch (err) { toast(errMsg(err)); }
+  };
+  paint();
+}
+
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+function accountSheet() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const b = openSheet(`<h2>Mi cuenta</h2><p>${esc(myName())}<br><span class="soft">${esc(session?.user?.email || '')}${me?.admin ? ' · Administrador' : ''}</span></p>
+    <div class="actions">
+      ${!standalone ? `<button class="btn accent" id="inst">📲 Instalar Rancho en el móvil</button>` : ''}
+      ${me?.admin ? '<button class="btn primary" id="admin">Usuarios y solicitudes</button>' : ''}
+      <button class="btn ghost" id="pass">Cambiar contraseña</button>
+      <button class="btn ghost" id="out">Cerrar sesión</button>
+    </div><p class="ver">Rancho versión ${APP_VERSION}${DEMO ? ' · DEMO' : ''}</p>`);
+  if (b.querySelector('#inst')) b.querySelector('#inst').onclick = async () => {
+    if (installEvt) { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; closeSheet(); return; }
+    openSheet(`<h2>Instalar Rancho</h2>${ios ? '<p>En el iPhone, desde <b>Safari</b>:</p><ol><li>Pulsa el botón <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b>.</li><li>Pulsa <b>Añadir</b>.</li></ol>'
+      : '<p>En Android, desde <b>Chrome</b>:</p><ol><li>Pulsa el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li></ol>'}<p class="soft">Quedará con su icono, como una app más.</p>`);
+  };
+  if (b.querySelector('#admin')) b.querySelector('#admin').onclick = adminSheet;
+  b.querySelector('#pass').onclick = () => {
+    const s = openSheet(`<h2>Cambiar contraseña</h2><label for="np">Nueva contraseña</label><input id="np" type="password" autocomplete="new-password" minlength="6"><div class="actions"><button class="btn primary" id="npOk">Guardar</button></div>`);
+    s.querySelector('#npOk').onclick = async () => {
+      const pw = s.querySelector('#np').value; if (pw.length < 6) return toast('Mínimo 6 caracteres');
+      try { await api('/auth/v1/user', { method: 'PUT', body: { password: pw } }); closeSheet(); toast('Contraseña cambiada'); } catch (err) { toast(errMsg(err)); }
+    };
+  };
+  b.querySelector('#out').onclick = () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout());
+}
+async function adminSheet() {
+  let users = [], reqs = [];
+  try { [users, reqs] = await Promise.all([db.rpc('rancho_admin_users'), db.select('rancho_requests', {}, '&order=created_at.asc')]); }
+  catch (err) { return toast(errMsg(err)); }
+  const b = openSheet(`<h2>Usuarios de Rancho</h2>
+    ${reqs.length ? `<label>Solicitudes (${reqs.length})</label><div class="box">${reqs.map(r => `<div class="person" data-r="${r.id}"><span class="grow"><b>${esc(r.name)}</b><br><span class="soft">${esc(r.email)}</span>${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
+      <span class="row"><button class="btn sm primary" data-ok>Dar acceso</button><button class="btn sm ghost" data-no>×</button></span></div>`).join('')}</div>` : ''}
+    <label>Nuevo usuario</label>
+    <input id="nuName" placeholder="Nombre" maxlength="80"><input id="nuEmail" type="email" placeholder="Correo" style="margin-top:8px"><input id="nuPass" placeholder="Contraseña (si es nuevo)" style="margin-top:8px">
+    <p class="soft" style="font-size:13px">Si ya tiene cuenta en Avanzada, solo se le da acceso a Rancho y entra con su contraseña de siempre.</p>
+    <button class="btn primary wide" id="nuOk">Crear y dar acceso</button>
+    <label>Con acceso (${users.filter(u => u.approved).length})</label>
+    <div class="box">${users.map(u => `<div class="person" data-u="${u.id}"><span class="avatar">${esc(initials(u.name || u.email))}</span><span class="grow">${esc(u.name || u.email.split('@')[0])}${u.admin ? '<span class="tag adm">Admin</span>' : ''}${u.approved ? '' : '<span class="tag off">Suspendido</span>'}<br><span class="soft" style="font-size:13px">${esc(u.email)}</span></span>
+      ${u.id === session.user.id || u.admin ? '' : `<button class="btn sm ghost" data-t>${u.approved ? 'Suspender' : 'Reactivar'}</button><button class="btn sm ghost" data-x aria-label="Quitar de Rancho">×</button>`}</div>`).join('')}</div>`);
+  const pw = () => Math.random().toString(36).slice(2, 6) + '-' + Math.random().toString(36).slice(2, 6);
+  b.querySelectorAll('[data-r]').forEach(el => {
+    const r = reqs.find(x => x.id === el.dataset.r);
+    el.querySelector('[data-ok]').onclick = () => { b.querySelector('#nuName').value = r.name; b.querySelector('#nuEmail').value = r.email; b.querySelector('#nuPass').value = pw(); b.querySelector('#nuName').scrollIntoView({ behavior: 'smooth', block: 'center' }); b.dataset.req = r.id; };
+    el.querySelector('[data-no]').onclick = async () => { try { await db.del('rancho_requests', { id: r.id }); adminSheet(); } catch (err) { toast(errMsg(err)); } };
+  });
+  b.querySelector('#nuOk').onclick = async () => {
+    const name = b.querySelector('#nuName').value.trim(), email = b.querySelector('#nuEmail').value.trim(), pass = b.querySelector('#nuPass').value.trim();
+    if (!email) return toast('Escribe el correo');
+    try {
+      await db.rpc('rancho_admin_create_user', { p_email: email, p_password: pass, p_name: name });
+      if (b.dataset.req) await db.del('rancho_requests', { id: b.dataset.req }).catch(() => {});
+      const msg = `¡Hola${name ? ' ' + name : ''}! Ya tienes acceso a Rancho, la app que te prepara los menús 🍽\n\nEntra en ${location.origin + location.pathname}\nCorreo: ${email}${pass ? '\nContraseña: ' + pass + '\n(Puedes cambiarla en Mi cuenta)' : '\nContraseña: la misma que usas en Avanzada'}`;
+      const s = openSheet(`<h2>Usuario listo</h2><p>Pásale estos datos:</p><pre style="white-space:pre-wrap;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px;font:15px/1.4 inherit">${esc(msg)}</pre>
+        <div class="actions"><button class="btn primary" id="sOk">Enviar</button><button class="btn ghost" id="sBack">Volver a usuarios</button></div>`);
+      s.querySelector('#sOk').onclick = () => share('Acceso a Rancho', msg);
+      s.querySelector('#sBack').onclick = adminSheet;
+    } catch (err) { toast(errMsg(err)); }
+  };
+  b.querySelectorAll('[data-u]').forEach(el => {
+    const u = users.find(x => x.id === el.dataset.u);
+    const t = el.querySelector('[data-t]'); if (t) t.onclick = async () => { try { await db.rpc('rancho_admin_set', { uid: u.id, p_approved: !u.approved }); adminSheet(); } catch (err) { toast(errMsg(err)); } };
+    const x = el.querySelector('[data-x]'); if (x) x.onclick = () => confirmSheet(`¿Quitar a ${u.name || u.email}?`, 'Pierde el acceso a Rancho y sale de sus hogares. Su cuenta (y Avanzada, si la usa) no se toca.', 'Quitar', async () => { try { await db.rpc('rancho_admin_remove', { uid: u.id }); adminSheet(); } catch (err) { toast(errMsg(err)); } });
+  });
+}
+
+// ------------------------------------------------------------------ instalación y actualizaciones
+if ('serviceWorker' in navigator && !DEMO) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w?.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Hay una versión nueva de Rancho', 15000, { label: 'Actualizar', fn: () => location.reload() });
+      });
+    });
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+  }).catch(() => {});
+}
+
+// ------------------------------------------------------------------ inicio
+(async () => {
+  if (!session) return showLogin();
+  $('app').hidden = false;
+  try { await start(); } catch (err) { toast(errMsg(err)); }
+  if (navigator.onLine) db.rpc('rancho_me').then(m => { me = m; store.set('me', me); if (!m?.ok) logout('Tu acceso a Rancho se ha retirado. Habla con el administrador.'); })
+    .catch(err => { if (/JWT|refresh|expired|invalid/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.'); });
+})();

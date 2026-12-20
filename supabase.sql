@@ -1,0 +1,318 @@
+-- Rancho · base de datos (v1.0.0)
+-- Va en el mismo proyecto de Supabase que Avanzada, con tablas propias (rancho_*).
+-- Usa la misma cuenta de usuario, pero el acceso a Rancho es independiente:
+-- dar acceso a Rancho NO da acceso a Avanzada, y al revés.
+-- Los administradores de Avanzada (profiles.role = 'admin') son también administradores de Rancho.
+-- Pegar entero en Supabase → SQL Editor → New query → Run. Se puede ejecutar más de una vez.
+
+-- ---------------------------------------------------------------- acceso
+create table if not exists public.rancho_access (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  approved boolean not null default true,
+  created_at timestamptz not null default now()
+);
+alter table public.rancho_access enable row level security;
+
+create or replace function public.rancho_ok() returns boolean
+language sql security definer stable set search_path = public as $$
+  select public.is_admin() or exists (select 1 from public.rancho_access where user_id = auth.uid() and approved);
+$$;
+
+drop policy if exists "rancho ver mi acceso" on public.rancho_access;
+create policy "rancho ver mi acceso" on public.rancho_access
+  for select using (user_id = auth.uid() or public.is_admin());
+
+-- Quién soy en Rancho (lo pide la app al entrar)
+create or replace function public.rancho_me() returns jsonb
+language sql security definer stable set search_path = public as $$
+  select jsonb_build_object(
+    'ok', public.rancho_ok(),
+    'admin', public.is_admin(),
+    'name', coalesce((select name from public.profiles where id = auth.uid()), ''),
+    'email', (select email from auth.users where id = auth.uid()));
+$$;
+
+-- Lista de usuarios de Rancho (solo administradores)
+create or replace function public.rancho_admin_users()
+returns table (id uuid, email text, name text, approved boolean, admin boolean, last_seen timestamptz, created_at timestamptz)
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  return query
+    select u.id, u.email::text, coalesce(p.name, ''), coalesce(a.approved, false) or coalesce(p.role = 'admin' and p.approved, false),
+      coalesce(p.role = 'admin' and p.approved, false), p.last_seen, coalesce(a.created_at, u.created_at)
+    from auth.users u
+    left join public.profiles p on p.id = u.id
+    left join public.rancho_access a on a.user_id = u.id
+    where a.user_id is not null or (p.role = 'admin' and p.approved)
+    order by 7 desc;
+end; $$;
+
+-- Crear usuario para Rancho. Si el correo ya existe (por ejemplo, de Avanzada), solo le da acceso a Rancho.
+create or replace function public.rancho_admin_create_user(p_email text, p_password text, p_name text default '')
+returns uuid language plpgsql security definer set search_path = public, extensions, auth as $$
+declare uid uuid; v_email text := lower(trim(p_email));
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  select id into uid from auth.users where lower(email) = v_email;
+  if uid is null then
+    if length(coalesce(p_password, '')) < 6 then raise exception 'La contraseña debe tener al menos 6 caracteres'; end if;
+    uid := gen_random_uuid();
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, email_change, email_change_token_new, recovery_token)
+    values ('00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated', v_email,
+      extensions.crypt(p_password, extensions.gen_salt('bf')), now(),
+      '{"provider":"email","providers":["email"]}', jsonb_build_object('name', p_name), now(), now(), '', '', '', '');
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), uid, uid::text,
+      jsonb_build_object('sub', uid::text, 'email', v_email, 'email_verified', true), 'email', now(), now(), now());
+    -- El perfil lo crea el disparador de Avanzada sin acceso a Avanzada; solo ponemos el nombre.
+    update public.profiles set name = p_name where id = uid;
+  end if;
+  insert into public.rancho_access (user_id, approved) values (uid, true)
+  on conflict (user_id) do update set approved = true;
+  return uid;
+end; $$;
+
+create or replace function public.rancho_admin_set(uid uuid, p_approved boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if uid = auth.uid() then raise exception 'No puedes quitarte el acceso a ti mismo'; end if;
+  insert into public.rancho_access (user_id, approved) values (uid, p_approved)
+  on conflict (user_id) do update set approved = p_approved;
+end; $$;
+
+-- Quitar de Rancho (no borra la cuenta, por si la usa en Avanzada)
+create or replace function public.rancho_admin_remove(uid uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if uid = auth.uid() then raise exception 'No puedes quitarte a ti mismo'; end if;
+  delete from public.rancho_access where user_id = uid;
+  delete from public.rancho_hh_members where user_id = uid;
+end; $$;
+
+-- ---------------------------------------------------------------- solicitudes de acceso
+create table if not exists public.rancho_requests (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  email text not null,
+  message text not null default '',
+  created_at timestamptz not null default now()
+);
+create unique index if not exists rancho_requests_email on public.rancho_requests (lower(email));
+alter table public.rancho_requests enable row level security;
+drop policy if exists "rancho admin ve solicitudes" on public.rancho_requests;
+create policy "rancho admin ve solicitudes" on public.rancho_requests for select using (public.is_admin());
+drop policy if exists "rancho admin borra solicitudes" on public.rancho_requests;
+create policy "rancho admin borra solicitudes" on public.rancho_requests for delete using (public.is_admin());
+revoke all on public.rancho_requests from anon, authenticated;
+grant select, delete on public.rancho_requests to authenticated;
+
+create or replace function public.rancho_request_access(p_name text, p_email text, p_message text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare v_email text := lower(trim(coalesce(p_email, ''))); v_name text := trim(coalesce(p_name, ''));
+begin
+  if length(v_name) < 2 or length(v_name) > 80 then raise exception 'Escribe tu nombre'; end if;
+  if length(v_email) > 120 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then raise exception 'Escribe un correo válido'; end if;
+  if (select count(*) from public.rancho_requests where created_at > now() - interval '1 hour') >= 20
+     or (select count(*) from public.rancho_requests) >= 300 then
+    raise exception 'Hay muchas solicitudes ahora mismo. Inténtalo más tarde';
+  end if;
+  insert into public.rancho_requests (name, email, message)
+  values (v_name, v_email, left(trim(coalesce(p_message, '')), 600))
+  on conflict do nothing;
+end; $$;
+revoke execute on function public.rancho_request_access(text, text, text) from public;
+grant execute on function public.rancho_request_access(text, text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------- hogares (grupos que comparten menú)
+create table if not exists public.rancho_households (
+  id uuid primary key default gen_random_uuid(),
+  name text not null default 'Mi casa',
+  code text not null unique default upper(substr(md5(random()::text), 1, 6)),
+  settings jsonb not null default '{}',
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.rancho_hh_members (
+  household_id uuid not null references public.rancho_households(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null default '',
+  joined_at timestamptz not null default now(),
+  primary key (household_id, user_id)
+);
+alter table public.rancho_households enable row level security;
+alter table public.rancho_hh_members enable row level security;
+
+create or replace function public.rancho_in(h uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select public.rancho_ok() and exists (select 1 from public.rancho_hh_members where household_id = h and user_id = auth.uid());
+$$;
+
+drop policy if exists "rancho ver mis hogares" on public.rancho_households;
+create policy "rancho ver mis hogares" on public.rancho_households for select using (public.rancho_in(id));
+drop policy if exists "rancho editar mis hogares" on public.rancho_households;
+create policy "rancho editar mis hogares" on public.rancho_households for update using (public.rancho_in(id)) with check (public.rancho_in(id));
+drop policy if exists "rancho ver miembros" on public.rancho_hh_members;
+create policy "rancho ver miembros" on public.rancho_hh_members for select using (public.rancho_in(household_id));
+
+create or replace function public.rancho_my_name() returns text
+language sql security definer stable set search_path = public as $$
+  select coalesce(nullif((select name from public.profiles where id = auth.uid()), ''),
+    split_part((select email from auth.users where id = auth.uid()), '@', 1));
+$$;
+
+create or replace function public.rancho_create_household(p_name text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  if not public.rancho_ok() then raise exception 'Sin acceso a Rancho'; end if;
+  insert into public.rancho_households (name, created_by) values (left(coalesce(nullif(trim(p_name), ''), 'Mi casa'), 60), auth.uid()) returning id into h;
+  insert into public.rancho_hh_members (household_id, user_id, name) values (h, auth.uid(), public.rancho_my_name());
+  return h;
+end; $$;
+
+create or replace function public.rancho_join(p_code text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  if not public.rancho_ok() then raise exception 'Sin acceso a Rancho'; end if;
+  select id into h from public.rancho_households where code = upper(trim(p_code));
+  if h is null then raise exception 'No existe ningún hogar con ese código'; end if;
+  insert into public.rancho_hh_members (household_id, user_id, name) values (h, auth.uid(), public.rancho_my_name())
+  on conflict do nothing;
+  return h;
+end; $$;
+
+create or replace function public.rancho_leave(h uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.rancho_hh_members where household_id = h and user_id = auth.uid();
+  -- si se queda vacío, se borra con todo lo suyo
+  delete from public.rancho_households where id = h and not exists (select 1 from public.rancho_hh_members where household_id = h);
+end; $$;
+
+create or replace function public.rancho_new_code(h uuid)
+returns text language plpgsql security definer set search_path = public as $$
+declare c text := upper(substr(md5(random()::text), 1, 6));
+begin
+  if not public.rancho_in(h) then raise exception 'No perteneces a ese hogar'; end if;
+  update public.rancho_households set code = c where id = h;
+  return c;
+end; $$;
+
+-- ---------------------------------------------------------------- datos del hogar
+create or replace function public.rancho_touch() returns trigger
+language plpgsql as $$
+begin
+  new.updated_at := clock_timestamp();
+  return new;
+end; $$;
+
+-- Menús generados (el contenido va en data)
+create table if not exists public.rancho_menus (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.rancho_households(id) on delete cascade,
+  title text not null default '',
+  data jsonb not null default '{}',
+  archived boolean not null default false,
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists rancho_menus_hh on public.rancho_menus (household_id, created_at desc);
+
+-- Lista de la compra y despensa (kind = 'shop' | 'pantry')
+create table if not exists public.rancho_items (
+  household_id uuid not null references public.rancho_households(id) on delete cascade,
+  id text not null,
+  kind text not null default 'shop' check (kind in ('shop', 'pantry')),
+  name text not null default '',
+  qty text not null default '',
+  section text not null default 'Otros',
+  done boolean not null default false,
+  deleted boolean not null default false,
+  source text not null default '',
+  updated_by text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (household_id, id)
+);
+create index if not exists rancho_items_hh on public.rancho_items (household_id, updated_at);
+
+-- Recetas guardadas (favoritas e historial)
+create table if not exists public.rancho_recipes (
+  household_id uuid not null references public.rancho_households(id) on delete cascade,
+  id text not null,
+  data jsonb not null default '{}',
+  fav boolean not null default false,
+  cooked int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (household_id, id)
+);
+
+-- Propuestas para cambiar un plato (colaborativo)
+create table if not exists public.rancho_proposals (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.rancho_households(id) on delete cascade,
+  menu_id uuid references public.rancho_menus(id) on delete cascade,
+  slot text not null,
+  old_name text not null default '',
+  recipe jsonb not null default '{}',
+  note text not null default '',
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_by_name text not null default '',
+  votes jsonb not null default '{}',
+  status text not null default 'open' check (status in ('open', 'applied', 'rejected')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists rancho_proposals_hh on public.rancho_proposals (household_id, updated_at);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['rancho_households', 'rancho_menus', 'rancho_items', 'rancho_recipes', 'rancho_proposals'] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_touch', t);
+    execute format('create trigger %I before insert or update on public.%I for each row execute function public.rancho_touch()', t || '_touch', t);
+  end loop;
+  foreach t in array array['rancho_menus', 'rancho_items', 'rancho_recipes', 'rancho_proposals'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "rancho solo mi hogar" on public.%I', t);
+    execute format('create policy "rancho solo mi hogar" on public.%I for all using (public.rancho_in(household_id)) with check (public.rancho_in(household_id))', t);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- uso de la IA (lo cuenta la función rancho-ai)
+create table if not exists public.rancho_ai_usage (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  day date not null default current_date,
+  n int not null default 0,
+  primary key (user_id, day)
+);
+alter table public.rancho_ai_usage enable row level security;
+drop policy if exists "rancho ver mi uso" on public.rancho_ai_usage;
+create policy "rancho ver mi uso" on public.rancho_ai_usage for select using (user_id = auth.uid() or public.is_admin());
+
+-- ---------------------------------------------------------------- permisos para la API
+grant usage on schema public to anon, authenticated;
+grant select on public.rancho_access, public.rancho_ai_usage to authenticated;
+grant select, update on public.rancho_households to authenticated;
+grant select on public.rancho_hh_members to authenticated;
+grant select, insert, update, delete on public.rancho_menus, public.rancho_items, public.rancho_recipes, public.rancho_proposals to authenticated;
+revoke execute on function public.rancho_admin_users() from anon;
+revoke execute on function public.rancho_admin_create_user(text, text, text) from anon;
+revoke execute on function public.rancho_admin_set(uuid, boolean) from anon;
+revoke execute on function public.rancho_admin_remove(uuid) from anon;
+revoke execute on function public.rancho_create_household(text) from anon;
+revoke execute on function public.rancho_join(text) from anon;
+revoke execute on function public.rancho_leave(uuid) from anon;
+revoke execute on function public.rancho_new_code(uuid) from anon;
+grant execute on function public.rancho_ok(), public.rancho_me(), public.rancho_in(uuid), public.rancho_my_name(),
+  public.rancho_admin_users(), public.rancho_admin_create_user(text, text, text), public.rancho_admin_set(uuid, boolean),
+  public.rancho_admin_remove(uuid), public.rancho_create_household(text), public.rancho_join(text),
+  public.rancho_leave(uuid), public.rancho_new_code(uuid) to authenticated;
