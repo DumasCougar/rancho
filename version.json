@@ -1,1 +1,1 @@
-{ "version": "1.12.0", "notes": "El menú sale como propuesta: los platos que necesitan compra se marcan con 🛒 y, al aceptar el menú, lo que falta pasa a la lista. Opción de recetas solo con lo que hay en casa" }
+{ "version": "1.12.1", "notes": "Los platos añadidos se pueden abrir siempre y, si están apuntados solo con el nombre, Rancho busca su receta. La sal gruesa y similares ya no salen como «comprar»" }

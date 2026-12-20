@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.12.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -694,22 +694,25 @@ async function saveNewMenu(res, payload) {
 // ---------- lista de la compra a partir del menú
 function pantryNames() { return items.filter(i => i.kind === 'pantry').map(i => i.name + (i.qty ? ` (${i.qty})` : '')); }
 const pantryCount = () => items.filter(i => i.kind === 'pantry').length;
-const BASICS = ['sal', 'agua', 'pimienta', 'aceite de oliva', 'aceite', 'aceite de oliva virgen extra', 'agua caliente', 'hielo'];
+const BASICS0 = ['sal', 'agua', 'pimienta', 'aceite de oliva', 'aceite', 'aceite de oliva virgen extra', 'agua caliente', 'hielo'];
+const BASICS = { includes: n => BASICS0.includes(n) || /^(sal|aceite|agua|pimienta|hielo)\b/.test(n) };
 function inPantry(name) {
   const n = norm(name);
   return items.some(i => i.kind === 'pantry' && (norm(i.name) === n || n.includes(norm(i.name)) || norm(i.name).includes(n)));
 }
 
 // ------------------------------------------------------------------ RECETA
-function recipeSheet(r, slot) {
+function recipeSheet(r, slot, fill, ctx) {
   r = fixRecipe(r);
+  const empty = !r.ingredients.length && !r.steps.length;
+  if (slot && !fill) fill = rec => editMenu(d => { const m = d.days[slot.di]?.meals[slot.mi]; if (m) m.recipe = rec; }, 'Receta añadida');
   const saved = recipes.find(x => x.id === r.id);
   let people = menu?.data?.params?.people && slot ? Math.max(1, mainPortions(slot.meal, menu.data.params.people)) : r.servings;
   const xs = slot ? extrasOf(slot.meal) : [];
   const b = openSheet(`<div class="rc"><div class="rc-top"><span class="kicker">${slot ? esc(`${slot.day.label || dayLabel(slot.day.date)} · ${mealName(slot.meal.meal)}`) : esc(r.cuisine || 'Receta')}</span>
     <h2>${esc(r.name)}</h2><div class="meta">${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.difficulty ? `<span class="chip">${esc(r.difficulty)}</span>` : ''}${r.cuisine && slot ? `<span class="chip">${esc(r.cuisine)}</span>` : ''}${(r.appliances || []).map(a => `<span class="chip ok">${esc(a)}</span>`).join('')}</div></div>
     ${r.leftovers ? `<p class="tip" style="margin-top:14px">♻ ${esc(r.leftovers)}</p>` : ''}
-    ${xs.length ? `<h3>En esta comida</h3><div class="items"><div class="item"><span class="name"><b>${esc(rac(mainPortions(slot.meal, menuPeople())))}</b> de ${esc(r.name)}</span></div>${xs.map((e, i) => `<div class="item"><span class="name"><b>${esc(rac(e.servings))}</b> de ${esc(e.recipe?.name || e.want)}${e.plus ? '<br><small class="soft">además del plato del menú</small>' : ''}</span>${e.recipe?.steps?.length || e.recipe?.ingredients?.length ? `<button class="btn sm ghost" data-xv="${i}">Ver</button>` : ''}<button class="del" data-xd="${i}" aria-label="Quitar este plato">×</button></div>`).join('')}</div>` : ''}
+    ${xs.length ? `<h3>En esta comida</h3><div class="items"><div class="item"><span class="name"><b>${esc(rac(mainPortions(slot.meal, menuPeople())))}</b> de ${esc(r.name)}</span></div>${xs.map((e, i) => `<div class="item"><span class="name"><b>${esc(rac(e.servings))}</b> de ${esc(e.recipe?.name || e.want)}${e.plus ? '<br><small class="soft">además del plato del menú</small>' : ''}</span><button class="btn sm ghost" data-xv="${i}">${e.recipe?.steps?.length || e.recipe?.ingredients?.length ? 'Ver' : 'Ver receta'}</button><button class="del" data-xd="${i}" aria-label="Quitar este plato">×</button></div>`).join('')}</div>` : ''}
     ${slot?.meal?.cooked ? '<p class="tip" style="margin-top:12px">✅ Ya está cocinado</p>' : ''}
     <div class="nutri"><div><b>${r.kcal || '–'}</b><span>kcal</span></div><div><b>${r.protein ?? '–'}g</b><span>proteína</span></div><div><b>${r.carbs ?? '–'}g</b><span>hidratos</span></div><div><b>${r.fat ?? '–'}g</b><span>grasas</span></div></div>
     <p class="soft" style="font-size:12px;margin:2px 0 0;text-align:center">Por ración, aproximado</p>
@@ -719,6 +722,7 @@ function recipeSheet(r, slot) {
     <h3>Cómo se hace</h3><ol class="steps">${r.steps.map(s => `<li>${esc(s.text)}${s.timer_min ? ` <span class="chip">⏱ ${s.timer_min} min</span>` : ''}</li>`).join('')}</ol>
     ${r.tips ? `<p class="tip">💡 ${esc(r.tips)}</p>` : ''}
     ${r.source?.title || r.source?.url ? `<p class="src">Inspirada en: ${r.source.url && /^https?:\/\//.test(r.source.url) ? `<a href="${esc(r.source.url)}" target="_blank" rel="noopener">${esc(r.source.title || r.source.url)}</a>` : esc(r.source.title)}</p>` : ''}
+    ${empty && fill ? '<p class="tip" style="margin-top:12px">Este plato está apuntado solo con el nombre. Rancho puede buscarte la receta con sus ingredientes y pasos.</p><button class="btn accent wide" id="rFill" style="margin-top:8px">✨ Buscar la receta</button>' : ''}
     <div class="actions">
       <button class="btn accent" id="rCook">👨‍🍳 Modo cocina</button>
       ${slot ? `<div class="row"><button class="btn ghost grow" id="rAgain">🎲 Dame otra opción</button><button class="btn ghost grow" id="rSwap">🔄 Cambiar con indicaciones</button></div>
@@ -737,6 +741,16 @@ function recipeSheet(r, slot) {
   b.querySelector('#sMinus').onclick = () => { people = Math.max(1, people - 1); paintIng(); };
   b.querySelector('#sPlus').onclick = () => { people = Math.min(20, people + 1); paintIng(); };
   b.querySelector('#rCook').onclick = () => { closeSheet(); cookMode(r, people, slot); };
+  if (b.querySelector('#rFill')) b.querySelector('#rFill').onclick = async () => {
+    const c = ctx || (slot ? { day: slot.day, meal: slot.meal.meal, n: people } : { day: { date: todayIso() }, meal: 'comida', n: r.servings || 2 });
+    sheetClose = null; closeSheet(); busy(true, `Buscando la receta de ${r.name}…`);
+    try {
+      const res = await slotAI(c.day, c.meal, c.n, `Quieren exactamente este plato: «${r.name}». Da su receta completa con ese mismo plato, no propongas otro distinto.`, []);
+      const rec = fixRecipe(res.recipe, c.n); busy(false);
+      await fill(rec);
+      recipeSheet(rec, slot ? menuSlots().find(z => z.key === slot.key) : null);
+    } catch (err) { busy(false); toast(errMsg(err), 8000); }
+  };
   b.querySelector('#rShare').onclick = () => {
     const f = people / (r.servings || 1);
     share(r.name, `🍽 ${r.name} (${people} raciones${r.time_min ? ', ' + r.time_min + ' min' : ''})\n\nINGREDIENTES\n${r.ingredients.map(i => `· ${fmtQty(i.qty, i.unit, f)} ${i.name}`).join('\n')}\n\nPREPARACIÓN\n${r.steps.map((s, k) => `${k + 1}. ${s.text}`).join('\n')}\n\nHecho con Rancho`);
@@ -762,7 +776,7 @@ function recipeSheet(r, slot) {
     };
     if (b.querySelector('#rBuy')) b.querySelector('#rBuy').onclick = async () => { closeSheet(); const n = await addMissing([slot]); render(); toast(n ? `${n} a la lista de la compra 🛒` : 'Ya estaba todo en la lista'); };
     if (b.querySelector('#rDone')) b.querySelector('#rDone').onclick = () => cookedSheet(r, people, slot);
-    b.querySelectorAll('[data-xv]').forEach(x => x.onclick = () => { const e = xs[Number(x.dataset.xv)]; recipeSheet(e.recipe); sheetClose = () => recipeSheet(r, menuSlots().find(z => z.key === slot.key) || slot); });
+    b.querySelectorAll('[data-xv]').forEach(x => x.onclick = () => { const e = xs[Number(x.dataset.xv)]; recipeSheet({ ...(e.recipe || handRecipe(e.want, e.servings)), servings: e.recipe?.servings || e.servings }, null, rec => editMenu(d => { const m = d.days[slot.di]?.meals[slot.mi]; const z = extrasOf(m).find(q => q.id === e.id); if (z) z.recipe = rec; }, 'Receta añadida'), { day: slot.day, meal: slot.meal.meal, n: e.servings }); sheetClose = () => recipeSheet(r, menuSlots().find(z => z.key === slot.key) || slot); });
     b.querySelectorAll('[data-xd]').forEach(x => x.onclick = () => { const e = xs[Number(x.dataset.xd)];
       confirmSheet(`¿Quitar ${e.recipe?.name || e.want}?`, e.plus ? 'Se quita de esta comida.' : `Esas ${rac(e.servings)} vuelven al plato del menú.`, 'Quitar', () => editMenu(d => { const m = d.days[slot.di].meals[slot.mi]; m.extras = extrasOf(m).filter(z => z.id !== e.id); }, 'Plato quitado'), false); });
     b.querySelector('#rDel').onclick = () => confirmSheet('¿Quitar este plato?', `${r.name} sale del menú del ${slot.day.label || dayLabel(slot.day.date)}${xs.length ? ', junto con los otros platos de esa comida' : ''}.`, 'Quitar',
