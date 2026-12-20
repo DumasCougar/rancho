@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -520,6 +520,7 @@ function renderMenu() {
   const tp = trials.filter(t => t.expired && !t.reviewed).length;
   let html = `${tp ? `<button class="banner" id="trialB"><span class="dot">⏳</span><span><b>${tp === 1 ? 'Una prueba de 30 días ha terminado' : `${tp} pruebas de 30 días han terminado`}</b><small>Toca para desbloquear o dejar bloqueado</small></span></button>` : ''}${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
     <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}</div></div>
+    ${d.accepted === false ? (() => { const need = menuSlots().filter(sl => missingFor(sl).length).length; return `<div class="propose"><b>Propuesta de menú</b><span>${need ? `${need} ${need === 1 ? 'plato necesita' : 'platos necesitan'} compra (🛒). Al aceptarlo, lo que falta pasa a la lista de la compra.` : 'Tienes en casa todo lo que hace falta.'} Puedes cambiar platos antes de aceptarlo.</span><button class="btn primary" id="accept">✅ Aceptar menú</button></div>`; })() : ''}
     <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ghost" id="shareMenu">Compartir</button><button class="btn sm ghost" id="menuOpts">⋯ Menú</button></div>`;
   (d.days || []).forEach((day, di) => {
     const kcal = (day.meals || []).reduce((s, m) => s + (Number(m.recipe?.kcal) || 0), 0);
@@ -530,7 +531,7 @@ function renderMenu() {
       html += `<button class="dish" data-slot="${key}"><span class="meal">${esc(mealName(m.meal))}</span><span class="body">
         <h4>${esc(r.name || 'Plato')}</h4><span class="meta">
         ${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.kcal ? `<span class="chip">${r.kcal} kcal</span>` : ''}
-        ${r.leftovers ? `<span class="chip ok">♻ aprovecha</span>` : ''}${hasProp ? `<span class="chip warn">cambio propuesto</span>` : ''}${m.cooked ? '<span class="chip ok">✓ cocinado</span>' : ''}</span>
+        ${r.leftovers ? `<span class="chip ok">♻ aprovecha</span>` : ''}${hasProp ? `<span class="chip warn">cambio propuesto</span>` : ''}${m.cooked ? '<span class="chip ok">✓ cocinado</span>' : (() => { const mi = missingFor({ meal: m }).length; return mi ? `<span class="chip buy">🛒 necesita compra (${mi})</span>` : (r.ingredients || []).length ? '<span class="chip ok">🏠 todo en casa</span>' : ''; })()}</span>
         ${extrasOf(m).length ? `<span class="alt"><b>${esc(rac(mainPortions(m, menuPeople())))}</b> de ${esc(r.name || 'este plato')}</span>` + extrasOf(m).map(e => `<span class="alt">＋ <b>${esc(rac(e.servings))}</b> de ${esc(e.recipe?.name || e.want)}</span>`).join('') : ''}</span><span class="go">›</span></button>`;
     });
   });
@@ -542,6 +543,7 @@ function renderMenu() {
   $('gen').onclick = wizard;
   $('shareMenu').onclick = shareMenu;
   $('menuOpts').onclick = menuOptions;
+  if ($('accept')) $('accept').onclick = acceptMenu;
   if ($('delEmpty')) $('delEmpty').onclick = () => confirmSheet('¿Borrar este menú?', 'No le quedan platos. Las recetas siguen guardadas.', 'Borrar menú', () => deleteMenu(menu));
   if ($('prepAll')) $('prepAll').onclick = () => editMenu(x => { x.prep = []; }, 'Preparación quitada');
   v.querySelectorAll('[data-prep]').forEach(b => b.onclick = () => editMenu(x => { x.prep.splice(Number(b.dataset.prep), 1); }, 'Paso quitado'));
@@ -571,7 +573,7 @@ function wizard() {
   const st = store.get('wizard', {});
   const w = {
     days: new Set(), meals: new Set(st.meals || s.meals), people: st.people || s.people, cuisines: new Set(st.cuisines || s.cuisines),
-    time: {}, budget: st.budget || 'normal', goal: st.goal || 'equilibrado', usePantry: st.usePantry ?? true, leftovers: st.leftovers ?? true,
+    time: {}, budget: st.budget || 'normal', goal: st.goal || 'equilibrado', usePantry: st.usePantry ?? true, buy: st.buy ?? true, leftovers: st.leftovers ?? true,
     batch: st.batch ?? false, notes: '',
   };
   // por defecto: de hoy (o mañana si es tarde) hasta el domingo
@@ -598,6 +600,7 @@ function wizard() {
     <div class="chips" id="wGoal">${['equilibrado', 'ligero', 'alto en proteína', 'darse un capricho'].map(x => `<button class="pick" data-g="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
     <div class="box" style="margin-top:16px">
       <label class="switch" style="border-top:0"><span>Gastar lo de la despensa<small id="pantryHint"></small></span><input type="checkbox" id="wPantry"></label>
+      <label class="switch"><span>Recetas aunque haya que comprar<small>Se marcan con 🛒 y, al aceptar el menú, lo que falta va a la lista</small></span><input type="checkbox" id="wBuy"></label>
       <label class="switch"><span>Aprovechar sobras<small>Lo que sobra de un plato vuelve en otro</small></span><input type="checkbox" id="wLeft"></label>
       <label class="switch"><span>Cocinar por adelantado<small>Dejar cosas listas el domingo para entre semana</small></span><input type="checkbox" id="wBatch"></label>
     </div>
@@ -620,7 +623,7 @@ function wizard() {
     b.querySelectorAll('#wTimes select').forEach(x => x.onchange = () => (w.time[x.dataset.t] = x.value));
     b.querySelector('#wGo').textContent = sel.length ? `Preparar menú · ${sel.length} ${sel.length === 1 ? 'día' : 'días'}` : 'Preparar menú';
   };
-  b.querySelector('#wPantry').checked = w.usePantry; b.querySelector('#wLeft').checked = w.leftovers; b.querySelector('#wBatch').checked = w.batch;
+  b.querySelector('#wPantry').checked = w.usePantry; b.querySelector('#wBuy').checked = w.buy; b.querySelector('#wLeft').checked = w.leftovers; b.querySelector('#wBatch').checked = w.batch;
   b.querySelector('#pantryHint').textContent = pantryCount() ? `Tienes ${pantryCount()} cosas guardadas` : 'Ahora mismo está vacía';
   b.querySelectorAll('#wDays .pick').forEach(x => x.onclick = () => { w.days.has(x.dataset.d) ? w.days.delete(x.dataset.d) : w.days.add(x.dataset.d); paint(); });
   b.querySelectorAll('[data-q]').forEach(x => x.onclick = () => {
@@ -643,14 +646,14 @@ function wizard() {
     const days = [...w.days].sort();
     if (!days.length) return toast('Elige al menos un día');
     if (!w.meals.size) return toast('Elige al menos una comida');
-    w.usePantry = b.querySelector('#wPantry').checked; w.leftovers = b.querySelector('#wLeft').checked; w.batch = b.querySelector('#wBatch').checked;
+    w.usePantry = b.querySelector('#wPantry').checked; w.buy = b.querySelector('#wBuy').checked; w.leftovers = b.querySelector('#wLeft').checked; w.batch = b.querySelector('#wBatch').checked;
     w.notes = b.querySelector('#wNotes').value.trim();
-    store.set('wizard', { meals: [...w.meals], people: w.people, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal, usePantry: w.usePantry, leftovers: w.leftovers, batch: w.batch, time: w.time });
+    store.set('wizard', { meals: [...w.meals], people: w.people, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal, usePantry: w.usePantry, buy: w.buy, leftovers: w.leftovers, batch: w.batch, time: w.time });
     const mealOrder = MEALS.map(m => m[0]).filter(m => w.meals.has(m));
     const payload = {
       action: 'menu', people: w.people, meals: mealOrder, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal,
       days: days.map(d => ({ date: d, label: dayLabel(d), time: w.time[d] })), leftovers: w.leftovers, batch: w.batch,
-      pantry: w.usePantry ? pantryNames() : [], notes: w.notes, month: MONTHS[new Date().getMonth()],
+      pantry: (w.usePantry || !w.buy) ? pantryNames() : [], notes: [w.notes, w.buy ? '' : 'IMPORTANTE: no quieren comprar nada. Usa SOLO ingredientes de la lista de la despensa, más básicos como sal, aceite, agua, especias y pimienta. Si con eso no da para algún día, propón el plato más sencillo posible con lo que hay.'].filter(Boolean).join('. '), month: MONTHS[new Date().getMonth()],
       diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [],
       avoid: recipes.slice(0, 40).map(r => r.data?.name).filter(Boolean),
     };
@@ -660,7 +663,7 @@ function wizard() {
       await saveNewMenu(res, payload);
       setTimeout(lowStockSheet, 1200);
       busy(false); tab = 'menu'; store.set('tab', tab); render(); scrollTo(0, 0);
-      toast('¡Menú listo! Usa lo de la despensa; lo gastado irá a la lista al cocinar 🍳', 6000);
+      toast('¡Menú propuesto! Revísalo y pulsa «Aceptar menú» para pasar lo que falta a la lista', 7000);
     } catch (err) { busy(false); toast(errMsg(err), 10000); }
   };
   paint();
@@ -675,7 +678,7 @@ function fixRecipe(r, people) {
 async function saveNewMenu(res, payload) {
   const days = (res.days || []).map((d, i) => ({ date: d.date || payload.days[i]?.date, label: d.label || payload.days[i]?.label,
     meals: (d.meals || []).map(m => ({ meal: m.meal, recipe: fixRecipe(m.recipe, payload.people) })) }));
-  const data = { title: res.title || 'Menú', note: res.note || '', prep: res.prep || [], days, params: payload };
+  const data = { title: res.title || 'Menú', note: res.note || '', prep: res.prep || [], days, params: payload, accepted: false };
   if (menu) await db.update('rancho_menus', { id: menu.id }, { archived: true }).catch(() => {});
   // cerrar propuestas del menú anterior
   for (const p of proposals) await db.update('rancho_proposals', { id: p.id }, { status: 'rejected' }).catch(() => {});
@@ -721,6 +724,7 @@ function recipeSheet(r, slot) {
       ${slot ? `<div class="row"><button class="btn ghost grow" id="rAgain">🎲 Dame otra opción</button><button class="btn ghost grow" id="rSwap">🔄 Cambiar con indicaciones</button></div>
       <button class="btn ghost" id="rAlt">🍽 Otro plato para algunos</button>
       ${slot.meal.cooked ? '' : '<button class="btn primary" id="rDone">✅ Ya lo he cocinado</button>'}
+      ${!slot.meal.cooked && missingFor(slot).length ? `<button class="btn ghost" id="rBuy">🛒 Añadir a la lista lo que falta (${missingFor(slot).length})</button>` : ''}
       <div class="row"><button class="btn ghost grow" id="rPick">📖 Otra de mis recetas</button><button class="btn ghost grow" id="rMove">↕ Mover de día</button></div>
       <button class="btn link" id="rDel">Quitar este plato del menú</button>` : ''}
       <div class="row"><button class="btn ghost grow" id="rFav">${saved?.fav ? '♥ En favoritas' : '♡ Guardar en favoritas'}</button><button class="btn ghost grow" id="rShare">Compartir</button></div>
@@ -728,7 +732,7 @@ function recipeSheet(r, slot) {
   const paintIng = () => {
     b.querySelector('#sN').textContent = people + (people === 1 ? ' ración' : ' raciones');
     const f = people / (r.servings || 1);
-    b.querySelector('#ingList').innerHTML = r.ingredients.map(i => `<li><b>${esc(fmtQty(i.qty, i.unit, f))}</b><span>${esc(i.name)}${inPantry(i.name) ? ' <span class="chip ok">en casa</span>' : ''}</span></li>`).join('');
+    b.querySelector('#ingList').innerHTML = r.ingredients.map(i => `<li><b>${esc(fmtQty(i.qty, i.unit, f))}</b><span>${esc(i.name)}${inPantry(i.name) ? ' <span class="chip ok">en casa</span>' : BASICS.includes(norm(i.name)) ? '' : ' <span class="chip buy">comprar</span>'}</span></li>`).join('');
   };
   b.querySelector('#sMinus').onclick = () => { people = Math.max(1, people - 1); paintIng(); };
   b.querySelector('#sPlus').onclick = () => { people = Math.min(20, people + 1); paintIng(); };
@@ -756,6 +760,7 @@ function recipeSheet(r, slot) {
       try { const res = await slotAI(slot.day, slot.meal.meal, menu.data.params?.people || r.servings, 'Otra opción, que sea claramente distinta', menuSlots().map(x => x.meal.recipe?.name).filter(Boolean)); busy(false); swapPreview(slot, fixRecipe(res.recipe, menu.data.params?.people), 'Otra opción'); }
       catch (err) { busy(false); toast(errMsg(err), 8000); }
     };
+    if (b.querySelector('#rBuy')) b.querySelector('#rBuy').onclick = async () => { closeSheet(); const n = await addMissing([slot]); render(); toast(n ? `${n} a la lista de la compra 🛒` : 'Ya estaba todo en la lista'); };
     if (b.querySelector('#rDone')) b.querySelector('#rDone').onclick = () => cookedSheet(r, people, slot);
     b.querySelectorAll('[data-xv]').forEach(x => x.onclick = () => { const e = xs[Number(x.dataset.xv)]; recipeSheet(e.recipe); sheetClose = () => recipeSheet(r, menuSlots().find(z => z.key === slot.key) || slot); });
     b.querySelectorAll('[data-xd]').forEach(x => x.onclick = () => { const e = xs[Number(x.dataset.xd)];
@@ -1443,6 +1448,41 @@ $('ticketInput').onchange = async e => {
   } catch (err) { busy(false); toast(errMsg(err), 10000); }
 };
 const eur = n => (Number(n) || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+// Lo que falta en casa para un hueco del menú (plato principal y otros platos, con sus raciones)
+function missingFor(slot) {
+  const people = menuPeople(), agg = new Map();
+  const parts = [[slot.meal.recipe, mainPortions(slot.meal, people)], ...extrasOf(slot.meal).map(e => [e.recipe, Number(e.servings) || 1])];
+  for (const [rc, n] of parts) {
+    if (!rc || !n) continue; const f = n / (rc.servings || 1);
+    for (const i of rc.ingredients || []) {
+      const k = norm(i.name); if (!k || BASICS.includes(k) || inPantry(i.name)) continue;
+      const key = k + '|' + (i.unit || ''), cur = agg.get(key) || { name: i.name, unit: i.unit || '', qty: null, section: i.section };
+      if (i.qty != null && !isNaN(i.qty)) cur.qty = (cur.qty || 0) + i.qty * f;
+      agg.set(key, cur);
+    }
+  }
+  return [...agg.values()];
+}
+// Pasa a la lista de la compra lo que falta (sin repetir lo que ya está apuntado)
+async function addMissing(slots) {
+  const agg = new Map();
+  for (const sl of slots) for (const x of missingFor(sl)) {
+    const key = norm(x.name) + '|' + x.unit, cur = agg.get(key);
+    if (cur) { if (x.qty != null) cur.qty = (cur.qty || 0) + x.qty; } else agg.set(key, { ...x });
+  }
+  const rows = [...agg.values()].filter(x => !items.some(i => i.kind === 'shop' && !i.done && norm(i.name) === norm(x.name)))
+    .map(x => ({ id: uid(), kind: 'shop', name: nice(x.name), qty: x.qty != null ? fmtQty(x.qty, x.unit) : (x.unit || ''), section: SECTIONS.includes(x.section) ? x.section : guessSection(x.name), done: false, deleted: false, source: 'menu:' + (menu?.id || ''), list: '' }));
+  if (rows.length) await saveItems(rows);
+  return rows.length;
+}
+async function acceptMenu() {
+  busy(true, 'Apuntando lo que falta…');
+  try {
+    const n = await addMissing(menuSlots().filter(sl => !sl.meal.cooked));
+    await editMenu(d => { d.accepted = true; });
+    busy(false); toast(n ? `Menú aceptado · ${n} ${n === 1 ? 'producto' : 'productos'} a la lista de la compra 🛒` : 'Menú aceptado · tienes todo en casa', 6000);
+  } catch (err) { busy(false); toast(errMsg(err)); }
+}
 // Lo de la despensa queda apartado para los platos del menú que aún no se han cocinado (no se descuenta hasta cocinar)
 function reservedNames() {
   const out = new Set(); if (!menu) return out;

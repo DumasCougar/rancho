@@ -269,3 +269,7 @@ input.price.big{width:120px!important;font-weight:700}
 .pick[disabled]{opacity:.45}
 .item .note.price{color:var(--olive)}
 .item .note.res{color:var(--gold)}
+.chip.buy{background:#fbe9dc;color:#9a4a1c}
+.propose{background:var(--card);border:1.5px solid var(--gold);border-radius:18px;padding:14px;margin:10px 0 12px;display:flex;flex-direction:column;gap:6px}
+.propose span{font-size:14px;color:var(--soft)}
+.propose .btn{margin-top:6px}

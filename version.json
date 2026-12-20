@@ -1,1 +1,1 @@
-{ "version": "1.11.0", "notes": "Otro plato para algunos (p. ej. 2 raciones de pisto y 1 de lentejas), «Dame otra opción» en cada plato, la lista de la compra se llena al confirmar que has cocinado y precios en la despensa para comparar en la lista" }
+{ "version": "1.12.0", "notes": "El menú sale como propuesta: los platos que necesitan compra se marcan con 🛒 y, al aceptar el menú, lo que falta pasa a la lista. Opción de recetas solo con lo que hay en casa" }
