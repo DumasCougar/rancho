@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -286,8 +286,11 @@ async function flushQueue() {
   try { await flushing; } finally { flushing = null; }
   queue = queue.filter(r => !sent.includes(r)); store.set('queue', queue);
 }
+const nice = t => { const x = String(t || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es-ES'); return x ? x[0].toLocaleUpperCase('es-ES') + x.slice(1) : x; };
+const UNITS = ['ud', 'g', 'kg', 'ml', 'l', 'paquete', 'lata', 'bote', 'docena', 'bolsa', 'manojo'];
+function splitQty(q) { const m = String(q || '').trim().match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/); return m ? [m[1], m[2]] : ['', String(q || '').trim()]; }
 async function saveItems(rows) {
-  rows.forEach(r => { r.household_id = hh.id; r.updated_by = myName(); });
+  rows.forEach(r => { r.household_id = hh.id; r.updated_by = myName(); if (r.name && !r.deleted) r.name = nice(r.name); });
   const byId = new Map(items.map(i => [i.id, i]));
   rows.forEach(r => { if (r.deleted) byId.delete(r.id); else byId.set(r.id, { ...byId.get(r.id), ...r }); });
   items = [...byId.values()]; saveCache();
@@ -898,19 +901,45 @@ function renderPantry() {
   const pan = items.filter(i => i.kind === 'pantry');
   let html = `<div class="head"><div><span class="kicker">${pan.length ? `${pan.length} cosas en casa` : 'Lo que tienes en casa'}</span><h2>Despensa</h2><p>El menú gasta primero lo que hay aquí.</p></div></div>
     <button class="btn accent wide" id="ticketBtn">📷 Foto del ticket de la compra</button>
-    <form class="addrow" id="addPan"><input id="panIn" placeholder="Tengo… 2 calabacines, arroz…" maxlength="80" autocomplete="off"><button class="btn primary">Añadir</button></form>`;
+    <form id="addPan" style="margin:12px 0">
+      <input id="panIn" placeholder="Qué tienes: calabacines, arroz…" maxlength="80" autocomplete="off">
+      <div class="addrow" style="margin:8px 0 0"><input id="panQ" inputmode="decimal" placeholder="Cantidad" style="flex:0 0 96px">
+        <select id="panU" style="flex:0 0 112px">${UNITS.map(u => `<option ${u === 'ud' ? 'selected' : ''}>${u}</option>`).join('')}</select>
+        <button class="btn primary" style="flex:1">Añadir</button></div></form>`;
   if (!pan.length) html += `<div class="empty"><b>No hay nada apuntado</b>Haz una foto al ticket al volver del súper o apunta lo que tengas en la nevera.</div>`;
   for (const s of SECTIONS) {
     const list = pan.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s);
-    if (list.length) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="name">${esc(i.name)}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('')}</div>`;
+    if (list.length) html += `<div class="group"><span>${esc(s)}</span><span>${list.length}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="name" data-edit style="cursor:pointer">${esc(nice(i.name))}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('')}</div>`;
   }
   if (pan.length) html += `<div class="toolbar" style="margin-top:14px"><button class="btn sm ghost" id="useNow">Preparar menú con esto</button><button class="btn sm link" id="emptyPan">Vaciar despensa</button></div>`;
   $('view').innerHTML = html;
   bindItems($('view'));
-  $('addPan').onsubmit = e => { e.preventDefault(); addManual('pantry', $('panIn').value); $('panIn').value = ''; };
+  $('addPan').onsubmit = e => {
+    e.preventDefault();
+    const q = $('panQ').value.trim(), u = $('panU').value, t = $('panIn').value.trim(); if (!t) return;
+    if (q) saveItems([{ id: uid(), kind: 'pantry', name: t, qty: `${q.replace('.', ',')} ${u}`, section: guessSection(t), done: false, deleted: false, source: 'mano', list: '' }]).then(render);
+    else addManual('pantry', t);
+  };
+  document.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => editPantry(items.find(x => x.id === el.closest('.item').dataset.id)));
   $('ticketBtn').onclick = () => $('ticketInput').click();
   if ($('useNow')) $('useNow').onclick = wizard;
   if ($('emptyPan')) $('emptyPan').onclick = () => confirmSheet('¿Vaciar la despensa?', 'Se borra todo lo apuntado, para todo el hogar.', 'Vaciar', async () => { await saveItems(pan.map(i => ({ ...i, deleted: true }))); render(); });
+}
+function editPantry(it) {
+  if (!it) return;
+  const [n, u] = splitQty(it.qty);
+  const unit = UNITS.includes(u) ? u : (u ? u : 'ud');
+  const b = openSheet(`<h2>Editar</h2>
+    <label for="epN">Producto</label><input id="epN" value="${esc(nice(it.name))}" maxlength="80">
+    <label>Cantidad</label><div class="addrow" style="margin:0"><input id="epQ" inputmode="decimal" value="${esc(n)}" placeholder="Cantidad" style="flex:1">
+      <select id="epU" style="flex:0 0 130px">${[...new Set([...UNITS, unit])].map(x => `<option ${x === unit ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <label for="epS">Sección</label><select id="epS">${SECTIONS.map(x => `<option ${x === it.section ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <div class="actions"><button class="btn primary" id="epOk">Guardar</button><button class="btn ghost" id="epDel">Ya no queda</button></div>`);
+  b.querySelector('#epOk').onclick = async () => {
+    const q = b.querySelector('#epQ').value.trim();
+    closeSheet(); await saveItems([{ ...it, name: b.querySelector('#epN').value || it.name, qty: q ? `${q.replace('.', ',')} ${b.querySelector('#epU').value}` : '', section: b.querySelector('#epS').value }]); render();
+  };
+  b.querySelector('#epDel').onclick = async () => { closeSheet(); await saveItems([{ ...it, deleted: true }]); render(); };
 }
 async function shrink(file) {
   const img = await createImageBitmap(file);
