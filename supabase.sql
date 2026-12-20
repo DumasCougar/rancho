@@ -316,3 +316,8 @@ grant execute on function public.rancho_ok(), public.rancho_me(), public.rancho_
   public.rancho_admin_users(), public.rancho_admin_create_user(text, text, text), public.rancho_admin_set(uuid, boolean),
   public.rancho_admin_remove(uuid), public.rancho_create_household(text), public.rancho_join(text),
   public.rancho_leave(uuid), public.rancho_new_code(uuid) to authenticated;
+
+-- La función rancho-ai usa la clave secreta (service_role): en este proyecto las tablas no dan permisos automáticos
+grant usage on schema public to service_role;
+grant select on public.profiles, public.rancho_access to service_role;
+grant select, insert, update on public.rancho_ai_usage to service_role;
