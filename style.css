@@ -273,3 +273,11 @@ input.price.big{width:120px!important;font-weight:700}
 .propose{background:var(--card);border:1.5px solid var(--gold);border-radius:18px;padding:14px;margin:10px 0 12px;display:flex;flex-direction:column;gap:6px}
 .propose span{font-size:14px;color:var(--soft)}
 .propose .btn{margin-top:6px}
+.btn.ok{background:#e4efe2;color:#3d6b3a}
+/* La barra de navegación queda siempre visible, también encima de las fichas y del modo cocina */
+:root{--navh:calc(66px + var(--sb))}
+.tabs{z-index:66;box-shadow:0 -4px 14px #1f24330f}
+.sheet{bottom:var(--navh)}
+.sheet-card{padding-bottom:22px;max-height:calc(100% - 24px)}
+.cook{bottom:var(--navh);padding-bottom:16px}
+body.no-nav{--navh:0px}

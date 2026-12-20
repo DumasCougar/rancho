@@ -1,1 +1,1 @@
-{ "version": "1.12.1", "notes": "Los platos añadidos se pueden abrir siempre y, si están apuntados solo con el nombre, Rancho busca su receta. La sal gruesa y similares ya no salen como «comprar»" }
+{ "version": "1.13.0", "notes": "Botón 💾 Guardar en el menú (los guardados no se borran) y la barra de navegación siempre visible, también con una receta abierta o en el modo cocina" }

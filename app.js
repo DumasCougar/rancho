@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.12.1';
+const APP_VERSION = '1.13.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -396,7 +396,7 @@ async function saveItems(rows) {
 }
 
 // ------------------------------------------------------------------ navegación
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; store.set('tab', tab); render(); scrollTo(0, 0); });
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (!$('cook').hidden) closeCook(); sheetClose = null; closeSheet(); tab = b.dataset.tab; store.set('tab', tab); render(); scrollTo(0, 0); });
 $('meBtn').onclick = accountSheet;
 $('hhBtn').onclick = () => hh ? householdSheet() : null;
 
@@ -412,6 +412,7 @@ function render() {
 }
 function draw() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  requestAnimationFrame(() => { const t = document.querySelector('.tabs'); const h = t && !t.hidden && getComputedStyle(t).display !== 'none' ? Math.round(t.getBoundingClientRect().height) : 0; document.documentElement.style.setProperty('--navh', h + 'px'); });
   $('hhName').textContent = hh ? hh.name + (members.length > 1 ? ` · ${members.length} personas` : '') : '';
   const pending = items.filter(i => i.kind === 'shop' && !i.done).length;
   $('listBadge').hidden = !pending; $('listBadge').textContent = pending;
@@ -521,7 +522,7 @@ function renderMenu() {
   let html = `${tp ? `<button class="banner" id="trialB"><span class="dot">⏳</span><span><b>${tp === 1 ? 'Una prueba de 30 días ha terminado' : `${tp} pruebas de 30 días han terminado`}</b><small>Toca para desbloquear o dejar bloqueado</small></span></button>` : ''}${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
     <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}</div></div>
     ${d.accepted === false ? (() => { const need = menuSlots().filter(sl => missingFor(sl).length).length; return `<div class="propose"><b>Propuesta de menú</b><span>${need ? `${need} ${need === 1 ? 'plato necesita' : 'platos necesitan'} compra (🛒). Al aceptarlo, lo que falta pasa a la lista de la compra.` : 'Tienes en casa todo lo que hace falta.'} Puedes cambiar platos antes de aceptarlo.</span><button class="btn primary" id="accept">✅ Aceptar menú</button></div>`; })() : ''}
-    <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ghost" id="shareMenu">Compartir</button><button class="btn sm ghost" id="menuOpts">⋯ Menú</button></div>`;
+    <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo menú</button><button class="btn sm ${d.saved ? 'ok' : 'accent'}" id="saveMenu">${d.saved ? '✓ Guardado' : '💾 Guardar'}</button><button class="btn sm ghost" id="shareMenu">Compartir</button><button class="btn sm ghost" id="menuOpts">⋯ Menú</button></div>`;
   (d.days || []).forEach((day, di) => {
     const kcal = (day.meals || []).reduce((s, m) => s + (Number(m.recipe?.kcal) || 0), 0);
     html += `<div class="dayhead ${day.date === today ? 'today' : ''}"><h3>${esc(day.label || dayLabel(day.date))}</h3><span>${kcal ? `≈ ${kcal} kcal/persona` : ''}<button class="addday" data-add="${di}" aria-label="Añadir plato a ${esc(day.label || dayLabel(day.date))}">＋</button></span></div>`;
@@ -544,6 +545,7 @@ function renderMenu() {
   $('shareMenu').onclick = shareMenu;
   $('menuOpts').onclick = menuOptions;
   if ($('accept')) $('accept').onclick = acceptMenu;
+  $('saveMenu').onclick = saveMenuSheet;
   if ($('delEmpty')) $('delEmpty').onclick = () => confirmSheet('¿Borrar este menú?', 'No le quedan platos. Las recetas siguen guardadas.', 'Borrar menú', () => deleteMenu(menu));
   if ($('prepAll')) $('prepAll').onclick = () => editMenu(x => { x.prep = []; }, 'Preparación quitada');
   v.querySelectorAll('[data-prep]').forEach(b => b.onclick = () => editMenu(x => { x.prep.splice(Number(b.dataset.prep), 1); }, 'Paso quitado'));
@@ -1170,7 +1172,7 @@ async function purgeOldMenus() {
   try {
     const list = await db.select('rancho_menus', { household_id: hh.id, archived: true }, '&order=created_at.asc&limit=300');
     const lim = keepFrom();
-    for (const m of (list || []).filter(m => { const e = menuEnd(m); return e && e < lim; })) await db.del('rancho_menus', { id: m.id });
+    for (const m of (list || []).filter(m => { const e = menuEnd(m); return !m.data?.saved && e && e < lim; })) await db.del('rancho_menus', { id: m.id });
     store.set(k, todayIso());
   } catch {}
 }
@@ -1178,11 +1180,11 @@ async function oldMenus() {
   let list = [];
   try { list = await db.select('rancho_menus', { household_id: hh.id, archived: true }, '&order=created_at.desc&limit=100'); } catch (err) { return toast(errMsg(err)); }
   const lim = keepFrom();
-  const gone = list.filter(m => menuEnd(m) && menuEnd(m) < lim);
+  const gone = list.filter(m => !m.data?.saved && menuEnd(m) && menuEnd(m) < lim);
   if (gone.length) { gone.forEach(m => db.del('rancho_menus', { id: m.id }).catch(() => {})); list = list.filter(m => !gone.includes(m)); }
-  list.sort((a, c) => (c.data?.days?.[0]?.date || menuEnd(c)).localeCompare(a.data?.days?.[0]?.date || menuEnd(a)));
+  list.sort((a, c) => (!!c.data?.saved - !!a.data?.saved) || (c.data?.days?.[0]?.date || menuEnd(c)).localeCompare(a.data?.days?.[0]?.date || menuEnd(a)));
   const range = m => { const d = m.data?.days || []; return d.length ? `${dayLabel(d[0].date)} – ${dayLabel(d[d.length - 1].date)}` : ''; };
-  const b = openSheet(`<h2>Menús anteriores</h2><p class="soft" style="font-size:13px;margin-top:-4px">Se guardan los menús de cada periodo del último mes. Los de hace más de un mes se borran solos para dejar sitio; las recetas se quedan en Recetas.</p>${list.length ? `<div class="items">${list.map(m => `<div class="item" data-m="${m.id}"><span class="name"><b>${esc(m.data?.title || m.title || 'Menú')}</b><br><small class="soft">${esc(range(m))} · ${(m.data?.days || []).reduce((a, d) => a + (d.meals || []).length, 0)} platos</small></span>
+  const b = openSheet(`<h2>Menús anteriores</h2><p class="soft" style="font-size:13px;margin-top:-4px">Los menús que guardas con 💾 se quedan siempre. El resto se guarda un mes y luego se borra solo para dejar sitio; las recetas se quedan en Recetas.</p>${list.length ? `<div class="items">${list.map(m => `<div class="item" data-m="${m.id}"><span class="name">${m.data?.saved ? '<span class="chip ok">💾 guardado</span><br>' : ''}<b>${esc(m.data?.saved?.name || m.data?.title || m.title || 'Menú')}</b><br><small class="soft">${esc(range(m))} · ${(m.data?.days || []).reduce((a, d) => a + (d.meals || []).length, 0)} platos</small></span>
     <button class="btn sm ghost" data-use>Usar</button><button class="del" data-del aria-label="Borrar">×</button></div>`).join('')}</div>` : '<p class="empty">No hay menús anteriores.</p>'}`);
   b.querySelectorAll('[data-m]').forEach(el => {
     const m = list.find(x => x.id === el.dataset.m);
@@ -1488,6 +1490,15 @@ async function addMissing(slots) {
     .map(x => ({ id: uid(), kind: 'shop', name: nice(x.name), qty: x.qty != null ? fmtQty(x.qty, x.unit) : (x.unit || ''), section: SECTIONS.includes(x.section) ? x.section : guessSection(x.name), done: false, deleted: false, source: 'menu:' + (menu?.id || ''), list: '' }));
   if (rows.length) await saveItems(rows);
   return rows.length;
+}
+// Guardar un menú: se queda en «Menús guardados» sin caducar (los demás se borran al mes)
+function saveMenuSheet() {
+  const d = menu.data, def = d.saved?.name || `${d.title || 'Menú'}${d.days?.length ? ` (${dayLabel(d.days[0].date)})` : ''}`;
+  const b = openSheet(`<h2>${d.saved ? 'Menú guardado' : 'Guardar menú'}</h2><p class="soft">Los menús guardados no se borran nunca y los tienes en «⋯ Menú → Menús anteriores» para volver a usarlos.</p>
+    <label for="svN">Nombre</label><input id="svN" maxlength="80" value="${esc(def)}">
+    <div class="actions"><button class="btn primary" id="svOk">💾 ${d.saved ? 'Guardar cambios' : 'Guardar'}</button>${d.saved ? '<button class="btn link" id="svNo">Dejar de guardarlo</button>' : ''}</div>`);
+  b.querySelector('#svOk').onclick = () => { const name = b.querySelector('#svN').value.trim() || def; editMenu(x => { x.saved = { name, at: todayIso() }; }, `Menú guardado: ${name}`); };
+  if (b.querySelector('#svNo')) b.querySelector('#svNo').onclick = () => editMenu(x => { delete x.saved; }, 'Ya no está guardado; se borrará al mes como los demás');
 }
 async function acceptMenu() {
   busy(true, 'Apuntando lo que falta…');
