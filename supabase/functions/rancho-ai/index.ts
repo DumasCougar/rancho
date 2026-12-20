@@ -1,4 +1,4 @@
-// Rancho · función de IA (v1.0.2)
+// Rancho · función de IA (v1.0.3)
 // Supabase → Edge Functions → rancho-ai. Secretos necesarios: GEMINI_API_KEY (y opcional GEMINI_MODEL).
 // Acciones: "menu" (menú de varios días), "swap" (otro plato para un hueco), "ticket" (leer la foto de un ticket).
 // Solo la usan cuentas con acceso a Rancho, con un límite diario por persona para no gastar la clave.
@@ -22,11 +22,12 @@ async function discoverModels() {
     const j = await r.json();
     const ok = (j.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent"))
       .map((m: any) => String(m.name).replace(/^models\//, ""))
-      .filter((n: string) => /flash/.test(n) && !/lite|image|tts|audio|live|thinking|exp|embedding/.test(n));
+      .filter((n: string) => /flash/.test(n) && !/image|tts|audio|live|thinking|exp|embedding/.test(n));
     const ver = (n: string) => Number((n.match(/(\d+(?:\.\d+)?)/) || [0, 0])[1]);
-    ok.sort((a: string, b: string) => (ver(b) - ver(a)) || (Number(/preview/.test(a)) - Number(/preview/.test(b))));
+    ok.sort((a: string, b: string) => (Number(/lite/.test(a)) - Number(/lite/.test(b))) || (ver(b) - ver(a)) || (Number(/preview/.test(a)) - Number(/preview/.test(b))));
     console.log("modelos disponibles", ok.slice(0, 6).join(", "));
-    if (ok.length) MODELS = [...new Set([...ok.slice(0, 3), ...MODELS])];
+    const full = ok.filter((n: string) => !/lite/.test(n)).slice(0, 3), lite = ok.filter((n: string) => /lite/.test(n)).slice(0, 2);
+    if (ok.length) MODELS = [...new Set([...MODELS, ...full, ...lite])];
   } catch (e) { console.error("listar modelos", (e as Error).message); }
 }
 const DAILY = Number(Deno.env.get("RANCHO_DAILY_LIMIT") ?? "40");
@@ -78,32 +79,34 @@ function extractJson(text: string) {
 
 async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = {}) {
   if (!KEY) throw new Error("Falta la clave de Gemini en Supabase (GEMINI_API_KEY).");
-  const body: any = {
-    contents: [{ role: "user", parts }],
-    generationConfig: { temperature, maxOutputTokens: 32000 },
-  };
-  if (search) body.tools = [{ google_search: {} }];
-  else body.generationConfig.responseMimeType = "application/json";
   let last = "";
-  for (let i = 0; i < MODELS.length + 1; i++) {
-    const model = MODELS[Math.min(i, MODELS.length - 1)];
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },
-      body: JSON.stringify(body),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      last = j?.error?.message || `Error ${r.status} de Gemini`;
-      console.error("gemini", model, r.status, last);
-      if (r.status === 404 || /no longer available|not found/i.test(last)) { if (!discovered) { await discoverModels(); i = -1; continue; } }
-      if (r.status === 404 || r.status === 429 || r.status >= 500 || /no longer available/i.test(last)) { await new Promise((s) => setTimeout(s, 1000)); continue; }
-      throw new Error(last);
+  const tried = new Set<string>();
+  // Se prueba cada modelo con búsqueda en Google y, si la cuota no llega, sin ella; luego otros modelos disponibles.
+  for (let round = 0; round < 2; round++) {
+    const plan: [string, boolean][] = [];
+    for (const m of MODELS) { if (search) plan.push([m, true]); plan.push([m, false]); }
+    for (const [model, useSearch] of plan) {
+      const key = model + useSearch; if (tried.has(key)) continue; tried.add(key);
+      const body: any = { contents: [{ role: "user", parts }], generationConfig: { temperature, maxOutputTokens: 32000 } };
+      if (useSearch) body.tools = [{ google_search: {} }];
+      else body.generationConfig.responseMimeType = "application/json";
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": KEY }, body: JSON.stringify(body),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        last = j?.error?.message || `Error ${r.status} de Gemini`;
+        console.error("gemini", model, useSearch, r.status, last.slice(0, 200));
+        if (r.status === 429 || r.status === 404 || r.status >= 500 || /no longer available|not found|quota/i.test(last)) continue;
+        throw new Error(last);
+      }
+      const text = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("");
+      try { const out = extractJson(text); console.log("ok", model, useSearch); return out; }
+      catch (e) { last = (e as Error).message; console.error("json", model, text.slice(0, 300)); }
     }
-    const text = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("");
-    try { return extractJson(text); } catch (e) { last = (e as Error).message; console.error("json", model, text.slice(0, 300)); }
+    await discoverModels();
   }
-  throw new Error((/quota|429|exhausted/i.test(last) ? "La IA está saturada o se ha agotado la cuota gratuita de hoy. Prueba más tarde. " : "") + "(" + MODELS.join(", ") + ": " + last.slice(0, 220) + ")");
+  throw new Error((/quota|429|exhausted/i.test(last) ? "La IA está saturada o se ha agotado la cuota gratuita de hoy. Prueba más tarde. " : "") + "(" + last.slice(0, 200) + ")");
 }
 
 function menuPrompt(p: any) {
