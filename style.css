@@ -264,3 +264,6 @@ input.price.big{width:120px!important;font-weight:700}
 .prepx{color:var(--soft);font-size:18px;padding:0 6px;vertical-align:middle}
 
 #lsList .item.done .name,.bal .item.done .name{text-decoration:none;color:var(--ink)}
+.dish .alt{display:block;margin-top:6px;font-size:13px;color:var(--soft);line-height:1.35}
+.dish .alt b{color:var(--navy);font-weight:700}
+.pick[disabled]{opacity:.45}

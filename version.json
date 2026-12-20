@@ -1,1 +1,1 @@
-{ "version": "1.9.0", "notes": "Despensa con buscador, orden alfabético, notas al añadir y nuevas secciones; aviso de lo que se acaba con el menú y sugerencias para una dieta equilibrada" }
+{ "version": "1.10.0", "notes": "Platos aparte: si un día alguien come algo distinto al resto, se añade al preparar el menú o tocando el plato. Los menús anteriores se guardan por periodo hasta un mes atrás" }
