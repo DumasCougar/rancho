@@ -260,3 +260,5 @@ input.price.big{width:120px!important;font-weight:700}
 
 .ucard{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px;margin-bottom:8px}
 .ucard .chip.adm{background:var(--navy);color:#fff}
+
+.prepx{color:var(--soft);font-size:18px;padding:0 6px;vertical-align:middle}

@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -486,11 +486,17 @@ function renderMenu() {
         ${r.leftovers ? `<span class="chip ok">♻ aprovecha</span>` : ''}${hasProp ? `<span class="chip warn">cambio propuesto</span>` : ''}</span></span><span class="go">›</span></button>`;
     });
   });
-  if (d.prep?.length) html += `<div class="prep"><h3>Para dejar preparado</h3><ol>${d.prep.map(p => `<li>${esc(p)}</li>`).join('')}</ol></div>`;
+  const nDishes = (d.days || []).reduce((a, x) => a + (x.meals || []).length, 0);
+  if (!nDishes) html += `<div class="empty" style="margin-top:16px"><b>Este menú se ha quedado sin platos</b>Añade platos con el ＋ de cada día o bórralo y prepara uno nuevo.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn sm accent" id="delEmpty">Borrar este menú</button></div></div>`;
+  else if (d.prep?.length) html += `<div class="prep"><div class="row" style="justify-content:space-between"><h3>Para dejar preparado</h3><button class="btn sm link" id="prepAll">Quitar</button></div>
+    <ol>${d.prep.map((p, i) => `<li><span>${esc(p)}</span> <button class="prepx" data-prep="${i}" aria-label="Quitar este paso">×</button></li>`).join('')}</ol></div>`;
   v.innerHTML = html;
   $('gen').onclick = wizard;
   $('shareMenu').onclick = shareMenu;
   $('menuOpts').onclick = menuOptions;
+  if ($('delEmpty')) $('delEmpty').onclick = () => confirmSheet('¿Borrar este menú?', 'No le quedan platos. Las recetas siguen guardadas.', 'Borrar menú', () => deleteMenu(menu));
+  if ($('prepAll')) $('prepAll').onclick = () => editMenu(x => { x.prep = []; }, 'Preparación quitada');
+  v.querySelectorAll('[data-prep]').forEach(b => b.onclick = () => editMenu(x => { x.prep.splice(Number(b.dataset.prep), 1); }, 'Paso quitado'));
   v.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addDishSheet(Number(b.dataset.add)));
   if ($('props')) $('props').onclick = proposalsSheet;
   if ($('trialB')) $('trialB').onclick = adminSheet;
