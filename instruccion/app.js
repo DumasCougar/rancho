@@ -1,6 +1,6 @@
 // Instrucción · el Sargento te entrena (familia Trinchera)
 'use strict';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const RANCHO_URL = 'https://dumascougar.github.io/rancho/';
@@ -20,6 +20,7 @@ const mondayOf = iso => { const d = new Date(iso + 'T12:00:00'); const w = (d.ge
 const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DAYS_L = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const clock = s => s >= 60 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : String(s);
 const fmtMin = s => s >= 60 ? Math.round(s / 60) + ' min' : s + ' s';
 
 // ------------------------------------------------------------------ cuenta (Supabase, la misma de Avanzada y Rancho)
@@ -117,6 +118,51 @@ const COOLDOWN = [
   { n: 'Estiramiento de isquios', d: 'Pierna estirada adelante, inclínate con la espalda recta. Cambia a la mitad.', t: 40 },
   { n: 'Estiramiento de pecho y hombros', d: 'Manos entrelazadas detrás, abre el pecho y respira hondo.', t: 30 },
 ];
+const YOGA = [
+  { n: 'Respiración sentado', d: 'Sentado cómodo, espalda larga. Inspira en 4 tiempos y suelta en 6.', t: 60 },
+  { n: 'Gato y vaca', d: 'A cuatro patas: redondea la espalda al soltar el aire y arquéala al cogerlo.', t: 60 },
+  { n: 'Perro boca abajo', d: 'Manos y pies en el suelo, cadera arriba formando una V. Talones hacia el suelo.', t: 45 },
+  { n: 'Montaña', d: 'De pie, pies juntos, brazos a los lados. Crece hacia arriba y respira.', t: 30 },
+  { n: 'Guerrero I (derecha)', d: 'Pierna derecha adelante doblada, la izquierda atrás estirada. Brazos arriba.', t: 40 },
+  { n: 'Guerrero I (izquierda)', d: 'Cambia: pierna izquierda adelante doblada. Brazos arriba.', t: 40 },
+  { n: 'Guerrero II (derecha)', d: 'Piernas abiertas, rodilla derecha doblada, brazos en cruz mirando a la mano derecha.', t: 40 },
+  { n: 'Guerrero II (izquierda)', d: 'Lo mismo hacia la izquierda.', t: 40 },
+  { n: 'Árbol (derecha)', d: 'Sobre la pierna derecha, planta del pie izquierdo en el tobillo o el muslo. Manos al pecho.', t: 30 },
+  { n: 'Árbol (izquierda)', d: 'Cambia de pierna.', t: 30 },
+  { n: 'Cobra', d: 'Boca abajo, manos bajo los hombros. Sube el pecho sin forzar la zona lumbar.', t: 30 },
+  { n: 'Postura del niño', d: 'De rodillas, siéntate sobre los talones y estira los brazos adelante. Descansa.', t: 45 },
+  { n: 'Paloma (derecha)', d: 'Pierna derecha doblada delante, la izquierda estirada atrás. Baja el tronco si puedes.', t: 45 },
+  { n: 'Paloma (izquierda)', d: 'Cambia de lado.', t: 45 },
+  { n: 'Torsión tumbado', d: 'Boca arriba, lleva las rodillas a un lado y mira al contrario. Cambia a la mitad.', t: 60 },
+  { n: 'Relajación final', d: 'Tumbado boca arriba, brazos sueltos, ojos cerrados. Solo respira.', t: 90 },
+];
+const STRETCH = [
+  { n: 'Cuello', d: 'Lleva la oreja al hombro despacio. Cambia de lado a la mitad.', t: 40 },
+  { n: 'Hombros', d: 'Cruza un brazo por delante del pecho y sujétalo con el otro. Cambia a la mitad.', t: 40 },
+  { n: 'Pecho', d: 'Manos entrelazadas a la espalda, abre el pecho y respira hondo.', t: 30 },
+  { n: 'Espalda', d: 'Manos entrelazadas delante, empuja hacia fuera y redondea la espalda.', t: 30 },
+  { n: 'Cuádriceps', d: 'De pie, lleva el talón al glúteo. Cambia de pierna a la mitad.', t: 50 },
+  { n: 'Isquiotibiales', d: 'Pierna estirada sobre un escalón, inclínate con la espalda recta. Cambia a la mitad.', t: 50 },
+  { n: 'Gemelos', d: 'Manos en la pared, una pierna atrás con el talón en el suelo. Cambia a la mitad.', t: 50 },
+  { n: 'Cadera', d: 'Zancada baja con la rodilla de atrás en el suelo, empuja la cadera adelante. Cambia a la mitad.', t: 60 },
+  { n: 'Glúteo', d: 'Tumbado, cruza un tobillo sobre la rodilla contraria y tira del muslo. Cambia a la mitad.', t: 60 },
+  { n: 'Postura del niño', d: 'De rodillas, siéntate sobre los talones y estira los brazos. Respira.', t: 45 },
+];
+const RUN = [
+  { title: 'Andar y correr', sub: '8 × (1 min corriendo + 2 andando)', reps: 8, on: 60, off: 120 },
+  { title: 'Intervalos de carrera', sub: '6 × (3 min corriendo + 1 andando)', reps: 6, on: 180, off: 60 },
+  { title: 'Carrera continua', sub: '25 min a ritmo cómodo', reps: 1, on: 1500, off: 0 },
+  { title: 'Carrera con cambios', sub: '5 × (4 min a ritmo vivo + 2 suave)', reps: 5, on: 240, off: 120 },
+];
+const KINDS = {
+  walk: { t: 'Marcha', sub: 'Caminata de 45 min o más con Avanzada', ico: '⛰' },
+  yoga: { t: 'Yoga', sub: 'Sesión guiada · unos 12 min', ico: '☯' },
+  stretch: { t: 'Estiramientos', sub: 'Sesión guiada · unos 8 min', ico: '〰' },
+  run: { t: 'Carrera', sub: 'Sesión guiada con avisos', ico: '»' },
+  bike: { t: 'Bici', sub: 'Salida de 45 a 90 min', ico: '◎' },
+  rest: { t: 'Descanso', sub: 'Recuperar', ico: '·' },
+};
+const ACTS = { yoga: 'Yoga', estiramientos: 'Estiramientos', correr: 'Salir a correr', bici: 'Bici' };
 const GOALS = { grasa: 'Perder grasa', fuerza: 'Ganar fuerza', resistencia: 'Más resistencia', forma: 'Ponerme en forma' };
 const LEVELS = { 0: 'Empiezo de cero', 1: 'Hago algo de deporte', 2: 'Estoy en forma' };
 const EQUIP = { banda: 'Banda elástica', mochila: 'Mochila con peso', mancuernas: 'Mancuernas', barra: 'Barra de dominadas', comba: 'Comba', banco: 'Banco o silla firme' };
@@ -177,7 +223,25 @@ function presc() {
   if (g === 'fuerza') return { mode: 'sets', rest: 75 };
   return { mode: 'sets', rest: 60 };
 }
+function buildFlow(kind) {
+  const steps = [];
+  if (kind === 'yoga' || kind === 'stretch') {
+    const L = kind === 'yoga' ? YOGA : STRETCH;
+    L.forEach(x => steps.push({ phase: kind === 'yoga' ? 'Yoga' : 'Estiramientos', n: x.n, d: x.d, t: x.t }));
+    return { variant: kind, kind, title: KINDS[kind].t, sub: kind === 'yoga' ? 'Movilidad, equilibrio y respiración' : 'Todo el cuerpo, de arriba abajo', exs: L, steps, mode: 'flow', secs: steps.reduce((a, s) => a + s.t, 0) };
+  }
+  const r = RUN[clamp(D.levels.run ?? 0, 0, RUN.length - 1)];
+  steps.push({ phase: 'Calentamiento', n: 'Andar a paso vivo', d: 'Ve soltando piernas y brazos.', t: 300 });
+  for (let i = 1; i <= r.reps; i++) {
+    steps.push({ phase: r.reps > 1 ? `Bloque ${i} de ${r.reps}` : 'Carrera', n: r.reps > 1 && r.on <= 240 && r.title.includes('cambios') ? 'Ritmo vivo' : 'Corre', d: 'Ritmo en el que puedas hablar a frases cortas.', t: r.on });
+    if (r.off) steps.push({ phase: `Bloque ${i} de ${r.reps}`, n: r.title.includes('cambios') ? 'Trote suave' : 'Anda', d: 'Recupera el aliento sin pararte.', t: r.off });
+  }
+  steps.push({ phase: 'Vuelta a la calma', n: 'Andar suave', d: 'Baja pulsaciones poco a poco.', t: 240 });
+  STRETCH.slice(4, 7).forEach(x => steps.push({ phase: 'Estiramientos', n: x.n, d: x.d, t: x.t }));
+  return { variant: 'run', kind: 'run', title: r.title, sub: r.sub, exs: [], steps, mode: 'flow', secs: steps.reduce((a, s) => a + s.t, 0) };
+}
 function buildSession(variant) {
+  if (['yoga', 'stretch', 'run'].includes(variant)) return buildFlow(variant);
   const v = VARIANTS[variant] || VARIANTS.A; const P = presc();
   const exs = v.p.map(exFor);
   const main = Math.max(8, (D.profile.minutes || 30) - 7) * 60;
@@ -220,9 +284,15 @@ function newWeek(start) {
     if (td.includes(i)) days.push({ date, kind: 'train', variant: vs[(k++) % vs.length], done: false });
     else days.push({ date, kind: 'rest', done: false });
   }
-  // caminatas (Avanzada) en los días libres, mejor en fin de semana
+  // días libres (primero el fin de semana): marcha con Avanzada, bici, carrera, yoga y estiramientos; siempre queda un descanso
+  const acts = D.profile.acts || ['yoga', 'estiramientos'];
   const free = days.map((d, i) => d.kind === 'rest' ? i : -1).filter(i => i >= 0).sort((a, b) => b - a);
-  free.slice(0, n >= 5 ? 1 : 2).forEach(i => { days[i].kind = 'walk'; });
+  const queue = ['walk', ...(acts.includes('bici') ? ['bike'] : []), ...(acts.includes('correr') ? ['run'] : []), ...(acts.includes('yoga') ? ['yoga'] : [])];
+  const usable = free.slice(0, Math.max(0, free.length - 1));
+  usable.forEach((i, k) => { if (queue[k]) days[i].kind = queue[k]; else if (acts.includes('estiramientos')) days[i].kind = 'stretch'; });
+  // el día de descanso que queda se aprovecha para algo suave: yoga si no ha cabido, o estiramientos
+  const keep = free[free.length - 1];
+  if (keep != null) { if (queue.slice(usable.length).includes('yoga')) days[keep].kind = 'yoga'; else if (acts.includes('estiramientos')) days[keep].kind = 'stretch'; }
   D.week = { start, days, lastVariant: days.filter(d => d.variant).slice(-1)[0]?.variant || 'A' };
 }
 function ensureWeek() {
@@ -248,13 +318,14 @@ function rank() {
   const next = RANKS[i + 1];
   return { name: RANKS[i][1], n, next: next ? next[1] : null, need: next ? next[0] : null, from: RANKS[i][0] };
 }
-function weekCount(kind) { const s = D.week?.start; return D.log.filter(l => l.d >= s && (!kind || (kind === 'train' ? l.kind !== 'walk' : l.kind === kind))).length; }
+const isTrain = l => l.kind === 'train' || l.kind === 'gym';
+function weekCount(kind) { const s = D.week?.start; return D.log.filter(l => l.d >= s && (!kind || (kind === 'train' ? isTrain(l) : kind === 'act' ? !isTrain(l) && l.kind !== 'walk' : l.kind === kind))).length; }
 function streakWeeks() {
   let n = 0; let w = mondayOf(todayIso());
   if (weekCount('train') < (D.profile?.days || 3)) w = addDays(w, -7);
   for (;;) {
     const e = addDays(w, 7);
-    const c = D.log.filter(l => l.d >= w && l.d < e && l.kind !== 'walk').length;
+    const c = D.log.filter(l => l.d >= w && l.d < e && isTrain(l)).length;
     if (c >= Math.min(2, D.profile?.days || 2)) { n++; w = addDays(w, -7); } else break;
     if (n > 200) break;
   }
@@ -294,6 +365,7 @@ function onboarding(edit) {
     <div class="field"><label>¿Cómo estás ahora?</label>${chipsHtml('level', LEVELS, p.level)}</div>
     <div class="field"><label>Días a la semana</label>${chipsHtml('days', { 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' }, p.days)}</div>
     <div class="field"><label>Minutos por sesión</label>${chipsHtml('minutes', { 15: '15', 20: '20', 30: '30', 45: '45', 60: '60' }, p.minutes)}</div>
+    <div class="field"><label>Además de la instrucción, ¿qué más quieres hacer?</label>${chipsHtml('acts', ACTS, p.acts || ['yoga', 'estiramientos'], true)}</div>
     <div class="field"><label>Material que tienes (si no tienes nada, no marques ninguno)</label>${chipsHtml('equip', EQUIP, p.equip, true)}</div>
     <div class="field"><label>Para calcular lo que debes comer (opcional)</label>
       <div class="grid2">
@@ -312,7 +384,7 @@ function onboarding(edit) {
     const health = {}; HEALTH.forEach(([k]) => { health[k] = chipVal(b, 'h_' + k) === 'si'; });
     const np = {
       goal: chipVal(b, 'goal') || 'forma', level: +chipVal(b, 'level') || 0, days: +chipVal(b, 'days') || 3, minutes: +chipVal(b, 'minutes') || 30,
-      equip: chipVal(b, 'equip'), sex: b.querySelector('#oSex').value, age: +b.querySelector('#oAge').value || null,
+      equip: chipVal(b, 'equip'), acts: chipVal(b, 'acts'), sex: b.querySelector('#oSex').value, age: +b.querySelector('#oAge').value || null,
       height: +b.querySelector('#oH').value || null, weight: +b.querySelector('#oW').value || null, health,
       soft: Object.values(health).some(Boolean), voice: p.voice !== false, createdAt: p.createdAt || Date.now(),
     };
@@ -343,7 +415,8 @@ function render() {
   ({ hoy: viewToday, semana: viewWeek, gym: viewGym, progreso: viewProgress }[tab] || viewToday)();
 }
 const variantOf = d => VARIANTS[d.variant] || VARIANTS.A;
-function dayLabel(d) { return d.kind === 'train' ? variantOf(d).title : d.kind === 'walk' ? 'Marcha' : 'Descanso'; }
+function dayLabel(d) { return d.kind === 'train' ? variantOf(d).title : (KINDS[d.kind] || KINDS.rest).t; }
+const logLabel = l => l.kind === 'gym' ? 'Gimnasio · tabla ' + l.v : l.kind === 'train' ? (VARIANTS[l.v]?.title || 'Instrucción') : (KINDS[l.kind]?.t || 'Actividad') + (l.km ? ` · ${l.km} km` : '');
 
 function viewToday() {
   const d = todayPlan(); const r = rank(); const t = D.rancho;
@@ -362,18 +435,31 @@ function viewToday() {
       <div class="card"><div class="eyebrow">Hoy · Marcha</div><h2>Caminata con Avanzada</h2>
       <p class="soft">Busca una ruta en Avanzada y sal a caminar. Cuenta como entrenamiento.</p>
       <div class="actions"><a class="btn gold" href="${AVANZADA_URL}" target="_blank" rel="noopener">Abrir Avanzada</a>${d.done ? '<span class="pill ok">Hecho ✓</span>' : '<button class="btn primary" id="walkDone">He hecho la marcha</button>'}</div></div>`;
+  } else if (['yoga', 'stretch', 'run'].includes(d.kind)) {
+    const s = buildFlow(d.kind);
+    const msg = d.done ? 'Cumplido. Así se forja un soldado.' : d.kind === 'run' ? 'Hoy toca correr. Zapatillas puestas y a la calle: yo te voy avisando de cuándo correr y cuándo andar.' : d.kind === 'yoga' ? 'Hoy toca yoga. Un buen soldado también sabe respirar y moverse con control.' : 'Hoy toca estirar. Ocho minutos y tu cuerpo te lo agradece.';
+    main = `<div class="card navy">${sarge(msg)}</div>
+      <div class="card"><div class="between"><div><div class="eyebrow">Hoy · ${esc(KINDS[d.kind].t)}</div><h2>${esc(s.title)}</h2></div>${d.done ? '<span class="pill ok">Hecho ✓</span>' : `<span class="pill gold">${Math.round(s.secs / 60)} min</span>`}</div>
+      <p class="soft">${esc(s.sub)}</p>
+      <button class="btn ${d.done ? 'ghost' : 'primary'} wide" id="goFlow">${d.done ? 'Repetir' : 'Empezar'}</button></div>`;
+  } else if (d.kind === 'bike') {
+    main = `<div class="card navy">${sarge(d.done ? 'Salida en bici cumplida. Buen trabajo.' : 'Hoy toca bici. Entre 45 y 90 minutos a ritmo cómodo; si hay cuestas, mejor. Casco puesto.')}</div>
+      <div class="card"><div class="eyebrow">Hoy · Bici</div><h2>Salida en bici</h2>
+      ${d.done ? '<span class="pill ok">Hecho ✓</span>' : bikeForm()}</div>`;
   } else {
     const next = D.week.days.find(x => x.date > d.date && x.kind === 'train');
     main = `<div class="card navy">${sarge('Hoy descanso. Descansar también es parte de la instrucción. Estira un poco y bebe agua.')}</div>
       <div class="card"><div class="eyebrow">Hoy · Descanso</div><h2>Recupera</h2><p class="soft">${next ? `La próxima instrucción es el ${DAYS_L[D.week.days.indexOf(next)]}.` : 'Esta semana ya no quedan sesiones.'}</p>
-      <div class="actions"><button class="btn ghost" id="extra">Quiero entrenar igualmente</button></div></div>`;
+      <div class="actions"><button class="btn ghost" id="extra">Quiero hacer algo igualmente</button></div></div>`;
   }
   const goal = D.profile.days; const done = weekCount('train'); const walks = weekCount('walk');
   const walkGoal = D.week.days.filter(x => x.kind === 'walk').length;
+  const actGoal = D.week.days.filter(x => ['yoga', 'stretch', 'run', 'bike'].includes(x.kind)).length; const acts = weekCount('act');
   $('view').innerHTML = main + `
     <div class="card"><div class="eyebrow">Misión de la semana</div>
       <div class="between"><span>${goal} sesiones de instrucción</span><b>${Math.min(done, goal)} / ${goal}</b></div><div class="bar"><i style="width:${Math.min(100, done / goal * 100)}%"></i></div>
-      <div class="between"><span>${walkGoal} ${walkGoal === 1 ? 'marcha' : 'marchas'} con Avanzada</span><b>${Math.min(walks, walkGoal)} / ${walkGoal}</b></div><div class="bar"><i style="width:${walkGoal ? Math.min(100, walks / walkGoal * 100) : 0}%"></i></div></div>
+      <div class="between"><span>${walkGoal} ${walkGoal === 1 ? 'marcha' : 'marchas'} con Avanzada</span><b>${Math.min(walks, walkGoal)} / ${walkGoal}</b></div><div class="bar"><i style="width:${walkGoal ? Math.min(100, walks / walkGoal * 100) : 0}%"></i></div>
+      ${actGoal ? `<div class="between"><span>${actGoal} de yoga, estiramientos, carrera o bici</span><b>${Math.min(acts, actGoal)} / ${actGoal}</b></div><div class="bar"><i style="width:${Math.min(100, acts / actGoal * 100)}%"></i></div>` : ''}</div>
     <div class="card"><div class="between"><div><div class="eyebrow">Tu rango</div><h2>${esc(r.name)}</h2></div><span class="pill gold">${r.n} sesiones</span></div>
       ${r.next ? `<p class="soft small">Te faltan ${r.need - r.n} para ${esc(r.next)}.</p><div class="bar"><i style="width:${(r.n - r.from) / (r.need - r.from) * 100}%"></i></div>` : '<p class="soft small">Rango máximo. Respeto.</p>'}</div>
     <div class="card"><div class="eyebrow">El rancho · comida</div>
@@ -382,14 +468,32 @@ function viewToday() {
       <p class="soft small">Pronto Rancho te preguntará si quieres los menús acordes a Instrucción.</p>
       <div class="actions"><a class="btn gold" href="${RANCHO_URL}" target="_blank" rel="noopener">Abrir Rancho</a>${t ? '' : '<button class="btn ghost" id="toProf">Completar perfil</button>'}</div></div>`;
   $('goTrain')?.addEventListener('click', () => startSession(d.variant, d));
+  $('goFlow')?.addEventListener('click', () => startSession(d.kind, d));
+  wireBike(d);
   $('walkDone')?.addEventListener('click', () => logWalk(d));
   $('extra')?.addEventListener('click', () => pickExtra());
   $('toProf')?.addEventListener('click', () => onboarding(true));
 }
 function pickExtra() {
   const b = openSheet(`<h2>Sesión extra</h2><p class="soft">Elige qué quieres trabajar hoy.</p>
-    ${Object.entries(VARIANTS).map(([k, v]) => `<button class="day" data-v="${k}"><div class="ico">💪</div><div class="what">${esc(v.title)}<small>${esc(v.sub)}</small></div></button>`).join('')}`);
-  b.querySelectorAll('[data-v]').forEach(x => x.onclick = () => { closeSheet(); startSession(x.dataset.v, null); });
+    ${Object.entries(VARIANTS).map(([k, v]) => `<button class="day" data-v="${k}"><div class="ico">▲</div><div class="what">${esc(v.title)}<small>${esc(v.sub)}</small></div></button>`).join('')}
+    ${['yoga', 'stretch', 'run'].map(k => `<button class="day" data-v="${k}"><div class="ico">${KINDS[k].ico}</div><div class="what">${esc(KINDS[k].t)}<small>${esc(buildFlow(k).sub)}</small></div></button>`).join('')}
+    <button class="day" data-v="bike"><div class="ico">◎</div><div class="what">Bici<small>Apuntar una salida</small></div></button>
+    <button class="day" data-v="walk"><div class="ico">⛰</div><div class="what">Marcha<small>Apuntar una caminata</small></div></button>`);
+  b.querySelectorAll('[data-v]').forEach(x => x.onclick = () => { closeSheet(); const v = x.dataset.v;
+    if (v === 'bike' || v === 'walk') return logActivitySheet(v, todayPlan()?.kind === v ? todayPlan() : null);
+    startSession(v, todayPlan()?.kind === v ? todayPlan() : null); });
+}
+function bikeForm() { return `<div class="grid2"><div class="field"><label for="bMin">Minutos</label><input id="bMin" type="number" inputmode="numeric" min="5" max="600" value="60"></div><div class="field"><label for="bKm">Kilómetros</label><input id="bKm" type="number" inputmode="decimal" step="0.1" min="0" max="400"></div></div><button class="btn primary wide" id="bOk">He hecho la salida</button>`; }
+function wireBike(d) { const ok = document.getElementById('bOk'); if (!ok) return; ok.onclick = () => saveActivity('bike', +document.getElementById('bMin').value || 60, parseFloat(document.getElementById('bKm').value) || null, d); }
+function saveActivity(kind, min, km, d) {
+  D.log.push(Object.assign({ d: todayIso(), kind, min }, km ? { km } : {})); D.log = D.log.slice(-300);
+  if (d) d.done = true; save(); closeSheet(); render(); toast((KINDS[kind]?.t || 'Actividad') + ' anotada ✓');
+}
+function logActivitySheet(kind, d) {
+  const b = openSheet(`<h2>Apuntar ${kind === 'bike' ? 'salida en bici' : 'marcha'}</h2>${bikeForm().replace('He hecho la salida', 'Guardar')}`);
+  if (kind === 'walk') b.querySelector('#bMin').value = 45;
+  b.querySelector('#bOk').onclick = () => saveActivity(kind, +b.querySelector('#bMin').value || 45, parseFloat(b.querySelector('#bKm').value) || null, d);
 }
 function logWalk(d, min = 45) {
   D.log.push({ d: todayIso(), kind: 'walk', min }); if (d) d.done = true;
@@ -398,13 +502,13 @@ function logWalk(d, min = 45) {
 
 function viewWeek() {
   const today = todayIso();
-  $('view').innerHTML = `<div class="card navy">${sarge(`Esta es tu semana: ${D.profile.days} instrucciones y marchas con Avanzada. Toca un día para verlo.`)}</div>
+  $('view').innerHTML = `<div class="card navy">${sarge(`Esta es tu semana: ${D.profile.days} instrucciones, marcha con Avanzada y ${(D.profile.acts || []).length ? 'tus actividades' : 'descanso'}. Toca un día para verlo o cambiarlo.`)}</div>
     <div class="week">${D.week.days.map((d, i) => {
       const s = d.kind === 'train' ? buildSession(d.variant) : null;
       return `<button class="day${d.date === today ? ' today' : ''}" data-i="${i}">
         <div class="dn">${DAYS[i]}<small>${+d.date.slice(8)}</small></div>
-        <div class="what">${esc(dayLabel(d))}<small>${d.kind === 'train' ? esc(variantOf(d).sub) + ' · ' + Math.round(s.secs / 60) + ' min' : d.kind === 'walk' ? 'Caminata de 45 min o más' : 'Recuperar y estirar'}</small></div>
-        <div class="ico${d.done ? ' done' : ''}">${d.done ? '✓' : d.kind === 'train' ? '▲' : d.kind === 'walk' ? '⛰' : '·'}</div></button>`;
+        <div class="what">${esc(dayLabel(d))}<small>${d.kind === 'train' ? esc(variantOf(d).sub) + ' · ' + Math.round(s.secs / 60) + ' min' : d.kind === 'run' ? esc(buildFlow('run').sub) : esc((KINDS[d.kind] || KINDS.rest).sub)}</small></div>
+        <div class="ico${d.done ? ' done' : ''}">${d.done ? '✓' : d.kind === 'train' ? '▲' : (KINDS[d.kind] || KINDS.rest).ico}</div></button>`;
     }).join('')}</div>
     <div class="card"><h3>¿Te cambia la semana?</h3><p class="soft small">Rehaz el plan si cambias los días o el material. Lo ya hecho se queda.</p>
       <div class="actions"><button class="btn ghost" id="redo">Rehacer la semana</button><button class="btn ghost" id="prof">Mi perfil</button></div></div>`;
@@ -415,16 +519,21 @@ function viewWeek() {
 function dayDetail(d, i) {
   if (d.kind !== 'train') {
     const b = openSheet(`<div class="eyebrow">${DAYS_L[i]} ${+d.date.slice(8)}</div><h2>${esc(dayLabel(d))}</h2>
-      <p class="soft">${d.kind === 'walk' ? 'Caminata de 45 minutos o más. Elige la ruta en Avanzada.' : 'Día de descanso. Puedes estirar o dar un paseo tranquilo.'}</p>
-      <div class="actions">${d.kind === 'walk' && !d.done && d.date <= todayIso() ? '<button class="btn primary" id="w">He hecho la marcha</button>' : ''}<button class="btn ghost" id="sw">Cambiar por instrucción</button></div>`);
+      <p class="soft">${d.kind === 'walk' ? 'Caminata de 45 minutos o más. Elige la ruta en Avanzada.' : d.kind === 'run' ? esc(buildFlow('run').title + ': ' + buildFlow('run').sub) : d.kind === 'rest' ? 'Día de descanso. Puedes estirar o dar un paseo tranquilo.' : esc(KINDS[d.kind].sub)}</p>
+      <div class="actions">${d.kind === 'walk' && !d.done && d.date <= todayIso() ? '<button class="btn primary" id="w">He hecho la marcha</button>' : ''}${['yoga', 'stretch', 'run'].includes(d.kind) ? '<button class="btn primary" id="go">Empezar</button>' : ''}</div>
+      <label>Cambiar este día por</label>
+      <div class="chips">${[['train', 'Instrucción'], ['walk', 'Marcha'], ['run', 'Carrera'], ['bike', 'Bici'], ['yoga', 'Yoga'], ['stretch', 'Estiramientos'], ['rest', 'Descanso']].filter(([k]) => k !== d.kind).map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>`);
     b.querySelector('#w')?.addEventListener('click', () => { closeSheet(); logWalk(d); });
-    b.querySelector('#sw').onclick = () => { d.kind = 'train'; d.variant = d.variant || 'A'; save(); closeSheet(); render(); };
+    b.querySelector('#go')?.addEventListener('click', () => { closeSheet(); startSession(d.kind, d); });
+    b.querySelectorAll('[data-k]').forEach(x => x.onclick = () => { d.kind = x.dataset.k; if (d.kind === 'train') d.variant = d.variant || 'A'; save(); closeSheet(); render(); });
     return;
   }
   const s = buildSession(d.variant);
   const b = openSheet(`<div class="eyebrow">${DAYS_L[i]} ${+d.date.slice(8)} · ${Math.round(s.secs / 60)} min</div><h2>${esc(s.title)}: ${esc(s.sub)}</h2>
     <ul class="exlist">${s.exs.map(x => `<li><span><b>${esc(x.n)}</b><br><small class="soft">${esc(x.d)}</small></span><span>${x.r ? x.r + ' reps' : x.t + ' s'}</span></li>`).join('')}</ul>
-    <div class="actions"><button class="btn primary" id="go">Empezar</button><button class="btn ghost" id="sw">Cambiar a ${d.variant === 'A' ? 'B' : 'A'}</button><button class="btn ghost" id="rest">Pasar a descanso</button></div>`);
+    <div class="actions"><button class="btn primary" id="go">Empezar</button><button class="btn ghost" id="sw">Cambiar a ${d.variant === 'A' ? 'B' : 'A'}</button><button class="btn ghost" id="rest">Pasar a descanso</button></div>
+    <label>O cambiar este día por</label><div class="chips">${[['walk', 'Marcha'], ['run', 'Carrera'], ['bike', 'Bici'], ['yoga', 'Yoga'], ['stretch', 'Estiramientos']].map(([k, v]) => `<button class="chip" data-k="${k}">${v}</button>`).join('')}</div>`);
+  b.querySelectorAll('[data-k]').forEach(x => x.onclick = () => { d.kind = x.dataset.k; save(); closeSheet(); render(); });
   b.querySelector('#go').onclick = () => { closeSheet(); startSession(d.variant, d); };
   b.querySelector('#sw').onclick = () => { d.variant = d.variant === 'A' ? 'B' : 'A'; save(); closeSheet(); render(); };
   b.querySelector('#rest').onclick = () => { d.kind = 'rest'; save(); closeSheet(); render(); };
@@ -448,7 +557,7 @@ function startSession(variant, day) {
   P = { s, day, i: 0, left: 0, paused: false, timer: null, started: Date.now() };
   beep(660, 1); keepAwake();
   $('player').hidden = false; document.body.style.overflow = 'hidden';
-  say(`Instrucción ${variant === 'F' ? 'completa' : variant}. Empezamos con el calentamiento.`);
+  say(s.mode === 'flow' ? `${s.title}. Empezamos.` : `Instrucción ${variant === 'F' ? 'completa' : variant}. Empezamos con el calentamiento.`);
   enterStep();
 }
 function enterStep() {
@@ -466,14 +575,14 @@ function tick() {
   P.left--;
   if (P.left <= 3 && P.left > 0) beep(P.left === 1 ? 990 : 770);
   if (P.left <= 0) { beep(1200, 300); P.i++; return enterStep(); }
-  const b = document.querySelector('#pTime'); if (b) b.textContent = P.left;
+  const b = document.querySelector('#pTime'); if (b) b.textContent = clock(P.left);
   const c = document.querySelector('#pArc'); const st = P.s.steps[P.i]; const tot = st.rest || st.t;
   if (c) c.style.strokeDashoffset = String(603 * (1 - P.left / tot));
 }
 function drawPlayer() {
   const st = P.s.steps[P.i]; const tot = P.s.steps.length;
   const nx = P.s.steps.slice(P.i + 1).find(x => !x.rest);
-  const ring = secs => `<div class="ring"><svg viewBox="0 0 210 210"><circle cx="105" cy="105" r="96" fill="none" stroke="#E6E1D5" stroke-width="12"/><circle id="pArc" cx="105" cy="105" r="96" fill="none" stroke="${st.rest ? '#071230' : '#C8975A'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="603" style="stroke-dashoffset:${603 * (1 - P.left / secs)}"/></svg><b id="pTime">${P.left}</b></div>`;
+  const ring = secs => `<div class="ring"><svg viewBox="0 0 210 210"><circle cx="105" cy="105" r="96" fill="none" stroke="#E6E1D5" stroke-width="12"/><circle id="pArc" cx="105" cy="105" r="96" fill="none" stroke="${st.rest ? '#071230' : '#C8975A'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="603" style="stroke-dashoffset:${603 * (1 - P.left / secs)}"/></svg><b id="pTime">${clock(P.left)}</b></div>`;
   $('player').innerHTML = `
     <div class="p-top"><button class="btn ghost" id="pX">Salir</button><span class="pill">${P.i + 1} / ${tot}</span><button class="btn ghost" id="pV" aria-label="Voz">${D.profile.voice ? '🔊' : '🔇'}</button></div>
     <div class="p-prog"><i style="width:${P.i / tot * 100}%"></i></div>
@@ -494,12 +603,17 @@ function closePlayer() { clearInterval(P?.timer); try { speechSynthesis.cancel()
 function finishSession() {
   clearInterval(P.timer);
   const min = Math.max(1, Math.round((Date.now() - P.started) / 60000));
-  say('Instrucción terminada. Buen trabajo, soldado.');
+  say(P.s.mode === 'flow' ? 'Terminado. Buen trabajo, soldado.' : 'Instrucción terminada. Buen trabajo, soldado.');
   $('player').innerHTML = `<div class="p-mid"><div class="p-phase">Instrucción terminada</div><div class="p-name">¡Buen trabajo!</div>
     <p class="p-desc">${min} minutos. ¿Cómo te ha ido? El Sargento ajusta la próxima según lo que digas.</p>
     <div class="actions" style="justify-content:center"><button class="btn ghost" data-fb="facil">Fácil</button><button class="btn primary" data-fb="justo">Justo</button><button class="btn ghost" data-fb="duro">Muy duro</button></div></div>`;
   $('player').querySelectorAll('[data-fb]').forEach(b => b.onclick = () => {
     const fb = b.dataset.fb; const s = P.s;
+    if (s.mode === 'flow') {
+      if (s.kind === 'run') { if (fb === 'facil') D.levels.run = clamp((D.levels.run ?? 0) + 1, 0, RUN.length - 1); if (fb === 'duro') D.levels.run = clamp((D.levels.run ?? 0) - 1, 0, RUN.length - 1); }
+      D.log.push({ d: todayIso(), kind: s.kind, min, fb }); D.log = D.log.slice(-300);
+      if (P.day) P.day.done = true; save(); closePlayer(); tab = 'hoy'; render(); toast(KINDS[s.kind].t + ' anotado ✓'); return;
+    }
     const pats = [...new Set(s.exs.map(x => x.p))];
     pats.forEach(p => {
       const max = ladderFor(p).length - 1;
@@ -579,7 +693,7 @@ function viewProgress() {
       <div class="between"><span>Plancha más larga</span><b>${rec.plank ? rec.plank.v + ' s' : '—'}</b></div>
       <button class="btn ghost" id="rAdd">Apuntar una prueba</button></div>
     <div class="card"><div class="eyebrow">Últimas sesiones</div>
-      <ul class="exlist">${D.log.slice(-10).reverse().map(l => `<li><span>${l.kind === 'walk' ? 'Marcha' : l.kind === 'gym' ? 'Gimnasio · tabla ' + esc(l.v) : esc(VARIANTS[l.v]?.title || 'Instrucción')}</span><span>${+l.d.slice(8)}/${+l.d.slice(5, 7)} · ${l.min} min</span></li>`).join('') || '<li><span class="soft">Todavía nada. Hoy es buen día.</span></li>'}</ul></div>`;
+      <ul class="exlist">${D.log.slice(-10).reverse().map(l => `<li><span>${esc(logLabel(l))}</span><span>${+l.d.slice(8)}/${+l.d.slice(5, 7)} · ${l.min} min</span></li>`).join('') || '<li><span class="soft">Todavía nada. Hoy es buen día.</span></li>'}</ul></div>`;
   $('wAdd').onclick = () => { const kg = parseFloat($('wIn').value); if (!(kg > 25 && kg < 260)) return toast('Pon un peso válido');
     D.weights = D.weights.filter(x => x.d !== todayIso()); D.weights.push({ d: todayIso(), kg }); D.weights = D.weights.slice(-200);
     D.profile.weight = kg; const t = targets(); if (t) D.rancho = Object.assign({ goal: D.profile.goal }, t); save(); render(); toast('Peso anotado ✓'); };
