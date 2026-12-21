@@ -3,7 +3,7 @@
 'use strict';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
-const URLS = { rancho: 'https://dumascougar.github.io/rancho/', avanzada: 'https://dumascougar.github.io/senda-web/' };
+const URLS = { rancho: 'https://dumascougar.github.io/rancho/', avanzada: 'https://dumascougar.github.io/senda-web/', instruccion: 'https://dumascougar.github.io/instruccion/' };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -17,11 +17,11 @@ const from = new URLSearchParams(location.search).get('app') || (params.get('at'
 let session = null, sessionKey = null;
 (function loadSession() {
   if (params.get('at')) { session = { access_token: params.get('at'), refresh_token: null, expires_at: Number(params.get('exp')) || Date.now() / 1000 + 3000 }; history.replaceState(null, '', location.pathname + location.search); return; }
-  const keys = from === 'avanzada' ? ['senda.session', 'rancho.session'] : ['rancho.session', 'senda.session'];
+  const keys = from === 'avanzada' ? ['senda.session', 'rancho.session', 'instruccion.session'] : from === 'instruccion' ? ['instruccion.session', 'rancho.session', 'senda.session'] : ['rancho.session', 'senda.session', 'instruccion.session'];
   for (const k of keys) { try { const s = JSON.parse(localStorage.getItem(k)); if (s && s.access_token) { session = s; sessionKey = k; return; } } catch {} }
 })();
 async function ensureFresh() {
-  if (!session) throw new Error('Entra primero en Avanzada o Rancho con tu cuenta de administrador.');
+  if (!session) throw new Error('Entra primero en Avanzada, Rancho o Instrucción con tu cuenta de administrador.');
   if (session.expires_at - 60 > Date.now() / 1000) return;
   if (!session.refresh_token) throw new Error('La sesión ha caducado. Cierra y vuelve a abrir Usuarios.');
   const r = await fetch(SUPA + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
@@ -56,7 +56,7 @@ function tell(type) { try { if (window.parent !== window) window.parent.postMess
 $('close').onclick = () => {
   if (window.parent !== window) return tell('usuarios-close');
   if (window.Avanzada && window.Avanzada.close) return window.Avanzada.close();
-  location.href = from === 'avanzada' ? URLS.avanzada : URLS.rancho;
+  location.href = URLS[from] || URLS.rancho;
 };
 async function share(title, text) {
   try { if (navigator.share) return await navigator.share({ title, text }); } catch (e) { if (e.name === 'AbortError') return; }
