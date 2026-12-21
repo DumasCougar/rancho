@@ -1,1 +1,1 @@
-{ "version": "1.15.0", "notes": "Al meter un producto: descripción, cantidad, peso por unidad, total y sección" }
+{ "version": "1.16.0", "notes": "La despensa enseña una columna con las unidades de cada producto" }

@@ -281,3 +281,11 @@ input.price.big{width:120px!important;font-weight:700}
 .sheet-card{padding-bottom:22px;max-height:calc(100% - 24px)}
 .cook{bottom:var(--navh);padding-bottom:16px}
 body.no-nav{--navh:0px}
+
+/* columnas de la despensa (v1.16.0) */
+.colhead{display:flex;gap:12px;padding:2px 14px 4px 40px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+.colhead span:first-child{flex:1}
+.colhead span:nth-child(2){width:38px;text-align:center}
+.colhead span:nth-child(3){width:78px;text-align:right;margin-right:30px}
+.item .uds{width:38px;flex:none;text-align:center;font-weight:700;font-size:15px}
+[data-sec] .item .qty{width:78px;flex:none;text-align:right;white-space:normal}

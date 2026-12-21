@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -407,6 +407,8 @@ function qtyParts(q) {
   if (!ul || ul === 'ud' || ul === 'uds' || ul === 'unidades') return { cant: n, peso: '', pu: 'g' };
   return { cant: n, peso: '', pu: 'g', other: u };
 }
+// Unidades que hay de un producto, para la columna «Uds» de la despensa
+function unitsOf(q) { const p = qtyParts(q); if (p.other) { const n = num(p.cant); if (!n) return null; if (/^docenas?$/i.test(p.other)) return fmtN(n * 12); return /^(latas?|botes?|paquetes?|bolsas?|manojos?|botellas?|cajas?|tarros?|bandejas?|bricks?)$/i.test(p.other) ? fmtN(n) : null; } const c = num(p.cant); return c ? fmtN(c) : (p.peso ? '1' : null); }
 function productFields(pre, v = {}) {
   return `<label for="${pre}N">Descripción</label><input id="${pre}N" data-voice${pre === 'pan' ? '="pantry"' : ''} value="${esc(v.name || '')}" placeholder="Ej.: yogur natural" maxlength="120" autocomplete="off">
     <div class="addrow" style="margin:8px 0 0;align-items:flex-end">
@@ -1446,7 +1448,7 @@ function renderPantry() {
   for (const s of SECTIONS) {
     const list = pan.filter(i => (SECTIONS.includes(i.section) ? i.section : 'Otros') === s).sort((a, b) => nice(a.name).localeCompare(nice(b.name), 'es', { sensitivity: 'base' }));
     if (!pan.length) break;
-    html += `<div class="sec ${list.length ? '' : 'empty-sec'}" data-sec="${esc(s)}"><div class="group"><span>${esc(s)}</span><span>${list.length || ''}</span></div><div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="handle" aria-label="Arrastrar ${esc(i.name)}">⠿</span><span class="name" data-edit style="cursor:pointer">${esc(nice(i.name))}${i.note ? `<small class="note">📝 ${esc(i.note)}</small>` : ''}${res.has(i.id) ? '<small class="note res">🍳 Apartado para el menú</small>' : ''}${(hh?.settings?.prices || {})[norm(i.name)] ? `<small class="note price">💶 ${esc(eur(hh.settings.prices[norm(i.name)].p))}</small>` : ''}</span><span class="qty">${esc(i.qty)}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('') || '<div class="drop-hint">Suelta aquí</div>'}</div></div>`;
+    html += `<div class="sec ${list.length ? '' : 'empty-sec'}" data-sec="${esc(s)}"><div class="group"><span>${esc(s)}</span><span>${list.length || ''}</span></div>${list.length ? '<div class="colhead"><span>Producto</span><span>Uds</span><span>Total</span></div>' : ''}<div class="items">${list.map(i => `<div class="item" data-id="${esc(i.id)}"><span class="handle" aria-label="Arrastrar ${esc(i.name)}">⠿</span><span class="name" data-edit style="cursor:pointer">${esc(nice(i.name))}${i.note ? `<small class="note">📝 ${esc(i.note)}</small>` : ''}${res.has(i.id) ? '<small class="note res">🍳 Apartado para el menú</small>' : ''}${(hh?.settings?.prices || {})[norm(i.name)] ? `<small class="note price">💶 ${esc(eur(hh.settings.prices[norm(i.name)].p))}</small>` : ''}</span><span class="uds" aria-label="Unidades">${esc(unitsOf(i.qty) ?? '—')}</span><span class="qty">${esc(String(i.qty || '').replace(/\s*\([^)]*\)\s*$/, '') || '—')}</span><button class="del" aria-label="Gastado" data-del>×</button></div>`).join('') || '<div class="drop-hint">Suelta aquí</div>'}</div></div>`;
   }
   if (pan.length) html += `<div class="toolbar" style="margin-top:14px"><button class="btn sm ghost" id="useNow">Preparar menú con esto</button><button class="btn sm link" id="emptyPan">Vaciar despensa</button></div>`;
   $('view').innerHTML = html;
