@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.16.2';
+const APP_VERSION = '1.17.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -288,6 +288,17 @@ function offerRancho() {
     catch (err) { toast(errMsg(err), 6000); }
   };
 }
+// Apps nuevas de la familia: aviso a quien aún no las tiene (familia/apps.json)
+function novedades() {
+  if (!window.TrincheraNovedades || !session) return;
+  TrincheraNovedades.check({ current: 'rancho', user: session.user.id,
+    has: async () => {
+      const st = await db.rpc('apps_status');
+      if (!instrMeta) { const u = await api('/auth/v1/user'); instrMeta = u?.user_metadata?.instruccion || {}; }
+      return { avanzada: !!st.avanzada, rancho: true, instruccion: !!instrMeta.profile };
+    },
+    open: app => app.id === 'avanzada' ? openAvanzada() : open(app.url, '_blank', 'noopener') });
+}
 async function openAvanzada() {
   try {
     const st = await db.rpc('apps_status');
@@ -326,6 +337,7 @@ async function start() {
   const join = store.get('join', null);
   if (join) { store.set('join', null); history.replaceState(null, '', location.pathname + (DEMO ? '?demo' : '')); return joinSheet(join); }
   trialChecks();
+  novedades();
   if (!hh) return render();
   await refresh();
 }

@@ -1,6 +1,6 @@
 // Instrucción · el Sargento te entrena (familia Trinchera)
 'use strict';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const RANCHO_URL = 'https://dumascougar.github.io/rancho/';
@@ -738,6 +738,11 @@ async function start() {
   $('login').hidden = true; $('app').hidden = false;
   D = Object.assign(blank(), store.get(dataKey(), {})); render();
   await pullCloud(); render();
+  if (window.TrincheraNovedades && !DEMO) TrincheraNovedades.check({ current: 'instruccion', user: session.user.id,
+    has: async () => { const st = await cloud.rpc('apps_status'); return { avanzada: !!st.avanzada, rancho: !!st.rancho, instruccion: true }; },
+    open: async app => { const w = window.open('about:blank', '_blank');
+      try { await cloud.rpc(app.id === 'avanzada' ? 'avanzada_self_join' : 'rancho_self_join'); } catch (err) { toast(err.message, 6000); }
+      if (w) w.location = app.url; else location.href = app.url; } });
 }
 (async () => {
   if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});

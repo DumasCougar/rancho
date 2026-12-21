@@ -1,0 +1,25 @@
+{
+  "apps": [
+    {
+      "id": "instruccion",
+      "name": "Instrucción",
+      "url": "https://dumascougar.github.io/rancho/instruccion/",
+      "tag": "Nueva",
+      "desc": "Tu entrenador personal: el Sargento te prepara cada día la instrucción en casa, en el parque o en el gimnasio, con yoga, carrera y bici. Y se entiende con Rancho para que comas según tu objetivo."
+    },
+    {
+      "id": "rancho",
+      "name": "Rancho",
+      "url": "https://dumascougar.github.io/rancho/",
+      "tag": "",
+      "desc": "Menús sin pensar: dices qué te apetece y para qué días, y Rancho prepara el menú, las recetas y la lista de la compra."
+    },
+    {
+      "id": "avanzada",
+      "name": "Avanzada",
+      "url": "https://dumascougar.github.io/senda-web/",
+      "tag": "",
+      "desc": "Rutas a pie y en 4x4 con mapas sin conexión: graba recorridos, carga rutas y vuelve a casa con la flecha."
+    }
+  ]
+}
