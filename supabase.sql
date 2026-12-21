@@ -630,3 +630,19 @@ end; $$;
 revoke execute on function public.admin_people() from anon;
 revoke execute on function public.admin_hide(uuid, boolean) from anon;
 grant execute on function public.admin_people(), public.admin_hide(uuid, boolean) to authenticated;
+
+-- ============================================================================
+-- Instrucción: menús acordes al entrenamiento (v1.14.0)
+-- Cada miembro del hogar elige si quiere su menú de Instrucción o el normal.
+-- targets = {goal, kcal, protein} que calcula Instrucción.
+alter table public.rancho_hh_members add column if not exists diet_mode text not null default '';
+alter table public.rancho_hh_members add column if not exists targets jsonb;
+create or replace function public.rancho_set_my_mode(h uuid, p_mode text, p_targets jsonb default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_mode not in ('', 'normal', 'instruccion') then raise exception 'Modo no válido'; end if;
+  update public.rancho_hh_members set diet_mode = p_mode, targets = case when p_mode = 'instruccion' then p_targets else null end
+    where household_id = h and user_id = auth.uid();
+end; $$;
+revoke execute on function public.rancho_set_my_mode(uuid, text, jsonb) from public, anon;
+grant execute on function public.rancho_set_my_mode(uuid, text, jsonb) to authenticated;

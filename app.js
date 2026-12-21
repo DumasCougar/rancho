@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.14.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -20,6 +20,7 @@ const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['cena', 'Cena']]
 const CUISINES = ['Mediterránea', 'Casera española', 'De cuchara', 'Rápida', 'Ligera', 'Proteica', 'Vegetariana', 'Italiana', 'Asiática', 'Mexicana', 'Para niños', 'Low cost'];
 const APPLIANCES = ['Horno', 'Microondas', 'Freidora de aire', 'Robot de cocina (tipo Thermomix)', 'Olla exprés', 'Olla lenta', 'Plancha o grill', 'Batidora', 'Wok', 'Barbacoa', 'Panificadora', 'Sandwichera'];
 const AVANZADA_URL = 'https://dumascougar.github.io/senda-web/';
+const INSTRUCCION_URL = 'https://dumascougar.github.io/rancho/instruccion/';
 const DIETS = ['Omnívora', 'Pescetariana', 'Vegetariana', 'Vegana', 'Sin gluten', 'Sin lactosa'];
 const isoDay = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const todayIso = () => isoDay(new Date());
@@ -354,6 +355,7 @@ async function refresh(quiet = true) {
     if (hrow && hrow[0]) { hh = hrow[0]; households = households.map(h => h.id === hh.id ? hh : h); }
     saveCache(); render();
     purgeOldMenus();
+    instruccionCheck();
   } catch (err) {
     if (/JWT|refresh|expired|invalid/i.test(err.message)) logout('Tu sesión ha caducado. Vuelve a entrar.');
     else if (!quiet) toast(errMsg(err));
@@ -533,7 +535,7 @@ function renderMenu() {
         <h4>${esc(r.name || 'Plato')}</h4><span class="meta">
         ${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.kcal ? `<span class="chip">${r.kcal} kcal</span>` : ''}
         ${r.leftovers ? `<span class="chip ok">♻ aprovecha</span>` : ''}${hasProp ? `<span class="chip warn">cambio propuesto</span>` : ''}${m.cooked ? '<span class="chip ok">✓ cocinado</span>' : (() => { const mi = missingFor({ meal: m }).length; return mi ? `<span class="chip buy">🛒 necesita compra (${mi})</span>` : (r.ingredients || []).length ? '<span class="chip ok">🏠 todo en casa</span>' : ''; })()}</span>
-        ${extrasOf(m).length ? `<span class="alt"><b>${esc(rac(mainPortions(m, menuPeople())))}</b> de ${esc(r.name || 'este plato')}</span>` + extrasOf(m).map(e => `<span class="alt">＋ <b>${esc(rac(e.servings))}</b> de ${esc(e.recipe?.name || e.want)}</span>`).join('') : ''}</span><span class="go">›</span></button>`;
+        ${extrasOf(m).length ? `<span class="alt"><b>${esc(rac(mainPortions(m, menuPeople())))}</b> de ${esc(r.name || 'este plato')}</span>` + extrasOf(m).map(e => `<span class="alt">＋ ${e.for ? `<b>Para ${esc(e.for)}</b> 💪` : `<b>${esc(rac(e.servings))}</b> de`} ${esc(e.recipe?.name || e.want)}</span>`).join('') : ''}</span><span class="go">›</span></button>`;
     });
   });
   const nDishes = (d.days || []).reduce((a, x) => a + (x.meals || []).length, 0);
@@ -562,8 +564,40 @@ function menuRange() {
 function shareMenu() {
   const d = menu.data;
   const txt = `🍽 ${d.title || 'Menú'} (${menuRange()})\n\n` + (d.days || []).map(day => `*${day.label || dayLabel(day.date)}*\n` +
-    (day.meals || []).map(m => `· ${mealName(m.meal)}: ` + (extrasOf(m).length ? [`${rac(mainPortions(m, menuPeople()))} de ${m.recipe?.name || ''}`, ...extrasOf(m).map(e => `${rac(e.servings)} de ${e.recipe?.name || e.want}`)].join(' y ') : (m.recipe?.name || ''))).join('\n')).join('\n\n') + '\n\nHecho con Rancho';
+    (day.meals || []).map(m => `· ${mealName(m.meal)}: ` + (extrasOf(m).length ? [`${rac(mainPortions(m, menuPeople()))} de ${m.recipe?.name || ''}`, ...extrasOf(m).map(e => e.for ? `para ${e.for}: ${e.recipe?.name || e.want}` : `${rac(e.servings)} de ${e.recipe?.name || e.want}`)].join(' y ') : (m.recipe?.name || ''))).join('\n')).join('\n\n') + '\n\nHecho con Rancho';
   share('Menú de Rancho', txt);
+}
+
+// ---------- Instrucción: menús acordes al entrenamiento
+// Quien está en Instrucción elige si quiere su menú de Instrucción o el normal. Rancho pone un plato aparte para cada uno.
+let instrMeta = null, instrAsked = false;
+const myMember = () => members.find(m => m.user_id === session?.user?.id);
+const athletes = () => members.filter(m => m.diet_mode === 'instruccion' && m.targets && m.targets.kcal);
+const GOALN = { grasa: 'perder grasa', fuerza: 'ganar fuerza', resistencia: 'más resistencia', forma: 'ponerse en forma' };
+async function instruccionCheck() {
+  if (DEMO || !hh) return;
+  const mine = myMember(); if (!mine || !('diet_mode' in mine)) return; // la base de datos aún no tiene esta parte
+  if (!instrMeta) { try { const u = await api('/auth/v1/user'); instrMeta = u?.user_metadata?.instruccion || {}; } catch { return; } }
+  const t = instrMeta.rancho; if (!t || !t.kcal) return;
+  if (mine.diet_mode === 'instruccion' && JSON.stringify(mine.targets || {}) !== JSON.stringify(t)) await setMyDietMode('instruccion', true);
+  if (!mine.diet_mode && !instrAsked && $('sheet').hidden) { instrAsked = true; instruccionAsk(); }
+}
+async function setMyDietMode(mode, quiet) {
+  try {
+    await db.rpc('rancho_set_my_mode', { h: hh.id, p_mode: mode, p_targets: mode === 'instruccion' ? (instrMeta?.rancho || null) : null });
+    const mine = myMember(); if (mine) { mine.diet_mode = mode; mine.targets = mode === 'instruccion' ? instrMeta?.rancho : null; }
+    if (!quiet) { toast(mode === 'instruccion' ? 'Tus platos irán acordes a Instrucción 💪' : 'Tendrás el menú normal'); render(); }
+  } catch (err) { if (!quiet) toast(errMsg(err)); }
+}
+function instruccionAsk() {
+  const t = instrMeta?.rancho || {};
+  const b = openSheet(`<h2>Oye, estás en Instrucción</h2>
+    <p>¿Quieres que tus platos vayan acordes a tu entrenamiento o prefieres el menú normal de la casa?</p>
+    <p class="tip">Objetivo: ${esc(GOALN[t.goal] || 'entrenar')} · unas ${Number(t.kcal).toLocaleString('es-ES')} kcal y ${t.protein} g de proteína al día.</p>
+    <p class="soft">Si eliges Instrucción, en cada comida Rancho pondrá un plato para ti y otro para los demás.</p>
+    <div class="actions"><button class="btn primary" id="iYes">Menú de Instrucción</button><button class="btn ghost" id="iNo">Menú normal</button></div>`);
+  b.querySelector('#iYes').onclick = () => { closeSheet(); setMyDietMode('instruccion'); };
+  b.querySelector('#iNo').onclick = () => { closeSheet(); setMyDietMode('normal'); };
 }
 
 // ---------- asistente para preparar el menú
@@ -606,6 +640,7 @@ function wizard() {
       <label class="switch"><span>Aprovechar sobras<small>Lo que sobra de un plato vuelve en otro</small></span><input type="checkbox" id="wLeft"></label>
       <label class="switch"><span>Cocinar por adelantado<small>Dejar cosas listas el domingo para entre semana</small></span><input type="checkbox" id="wBatch"></label>
     </div>
+    ${athletes().length ? `<p class="tip">💪 ${esc(athletes().map(a => a.name || 'Alguien').join(' y '))} ${athletes().length === 1 ? 'está' : 'están'} en Instrucción: en cada comida habrá un plato aparte para ${athletes().length === 1 ? 'él o ella' : 'cada uno'}.</p>` : ''}
     <label for="wNotes">Algo más (opcional)</label>
     <textarea id="wNotes" data-voice rows="2" placeholder="El jueves cenamos fuera, el sábado viene mi madre, quiero algo de horno…"></textarea>
     <p class="soft" style="font-size:13px">Se tendrá en cuenta: ${esc([s.diet !== 'Omnívora' ? s.diet : '', s.allergies ? 'alergias: ' + s.allergies : '', s.dislikes ? 'sin ' + s.dislikes : '', (s.appliances || []).length ? 'aparatos: ' + s.appliances.join(', ') : 'solo placa o fuegos'].filter(Boolean).join(' · '))}. <button class="btn link" id="wPrefs" style="padding:0;min-height:0">Alergias y gustos del hogar</button></p>
@@ -658,6 +693,7 @@ function wizard() {
       pantry: (w.usePantry || !w.buy) ? pantryNames() : [], notes: [w.notes, w.buy ? '' : 'IMPORTANTE: no quieren comprar nada. Usa SOLO ingredientes de la lista de la despensa, más básicos como sal, aceite, agua, especias y pimienta. Si con eso no da para algún día, propón el plato más sencillo posible con lo que hay.'].filter(Boolean).join('. '), month: MONTHS[new Date().getMonth()],
       diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [],
       avoid: recipes.slice(0, 40).map(r => r.data?.name).filter(Boolean),
+      athletes: athletes().slice(0, Math.max(0, w.people)).map(a => ({ name: a.name || 'Instrucción', goal: GOALN[a.targets.goal] || 'entrenar', kcal: a.targets.kcal, protein: a.targets.protein })),
     };
     closeSheet(); busy(true, `${days.length} ${days.length === 1 ? 'día' : 'días'} · ${mealOrder.length * days.length} platos. Puede tardar uno o dos minutos.`);
     try {
@@ -679,7 +715,12 @@ function fixRecipe(r, people) {
 }
 async function saveNewMenu(res, payload) {
   const days = (res.days || []).map((d, i) => ({ date: d.date || payload.days[i]?.date, label: d.label || payload.days[i]?.label,
-    meals: (d.meals || []).map(m => ({ meal: m.meal, recipe: fixRecipe(m.recipe, payload.people) })) }));
+    meals: (d.meals || []).map(m => {
+      const ath = (payload.athletes || []).length ? (m.athletes || []).filter(a => a && a.recipe && a.recipe.name) : [];
+      const out = { meal: m.meal, recipe: fixRecipe(m.recipe, Math.max(1, payload.people - ath.length)) };
+      if (ath.length) out.extras = ath.map(a => ({ id: uid(), servings: 1, plus: false, for: String(a.name || ''), want: 'Instrucción · ' + (a.name || ''), recipe: fixRecipe(a.recipe, 1) }));
+      return out;
+    }) }));
   const data = { title: res.title || 'Menú', note: res.note || '', prep: res.prep || [], days, params: payload, accepted: false };
   if (menu) await db.update('rancho_menus', { id: menu.id }, { archived: true }).catch(() => {});
   // cerrar propuestas del menú anterior
@@ -688,7 +729,7 @@ async function saveNewMenu(res, payload) {
   const rows = await db.insert('rancho_menus', [{ household_id: hh.id, title: data.title, data }]);
   menu = rows[0];
   // historial de recetas
-  const recs = days.flatMap(d => d.meals.map(m => ({ household_id: hh.id, id: m.recipe.id, data: m.recipe })));
+  const recs = days.flatMap(d => d.meals.flatMap(m => [m.recipe, ...extrasOf(m).map(e => e.recipe)].filter(Boolean).map(r => ({ household_id: hh.id, id: r.id, data: r }))));
   if (recs.length) { await db.upsert('rancho_recipes', recs).catch(() => {}); recipes = [...recs.map(r => ({ ...r, fav: false })), ...recipes]; }
   saveCache();
 }
@@ -1763,6 +1804,7 @@ function accountSheet() {
       ${!standalone ? `<button class="btn accent" id="inst">📲 Instalar Rancho en el móvil</button>` : ''}
       ${me?.admin ? '<button class="btn primary" id="admin">👥 Usuarios</button>' : ''}
       <button class="btn ghost" id="avz">🧭 Avanzada · rutas a pie y en 4x4</button>
+      ${myMember() && 'diet_mode' in myMember() && instrMeta?.rancho ? `<button class="btn ghost" id="instr">💪 Mi menú: ${myMember().diet_mode === 'instruccion' ? 'Instrucción' : 'normal'}</button>` : `<a class="btn ghost" href="${INSTRUCCION_URL}" target="_blank" rel="noopener">💪 Instrucción · entrenador personal</a>`}
       <button class="btn ghost" id="pass">Cambiar contraseña</button>
       <button class="btn ghost" id="out">Cerrar sesión</button>
     </div><p class="ver">Rancho versión ${APP_VERSION}${DEMO ? ' · DEMO' : ''} · <button class="btn link" id="chkUpd" style="min-height:0;padding:0;font-size:12px">Buscar actualización</button></p>`);
@@ -1773,6 +1815,7 @@ function accountSheet() {
       : '<p>En Android, desde <b>Chrome</b>:</p><ol><li>Pulsa el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li></ol>'}<p class="soft">Quedará con su icono, como una app más.</p>`);
   };
   if (b.querySelector('#admin')) b.querySelector('#admin').onclick = adminSheet;
+  if (b.querySelector('#instr')) b.querySelector('#instr').onclick = () => { closeSheet(); instruccionAsk(); };
   b.querySelector('#avz').onclick = () => {
     const s = openSheet(`<h2>Avanzada</h2><p>La app de rutas de la misma casa: caminos y pistas 4x4, mapas sin conexión, grabar recorridos y volver a casa con flecha.</p>
       <p class="soft">Entras con esta misma cuenta. Si aún no la tienes activada, se activa al pulsar.</p>

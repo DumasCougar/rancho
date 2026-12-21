@@ -1,4 +1,4 @@
-// Rancho · función de IA (v1.1.0)
+// Rancho · función de IA (v1.14.0: platos aparte para quien entrena con Instrucción)
 // Supabase → Edge Functions → rancho-ai. Secretos necesarios: GEMINI_API_KEY (y opcional GEMINI_MODEL).
 // Acciones: "menu" (menú de varios días), "swap" (otro plato para un hueco), "ticket" (leer la foto de un ticket).
 // Solo la usan cuentas con acceso a Rancho, con un límite diario por persona para no gastar la clave.
@@ -116,13 +116,25 @@ async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = 
   throw new Error((/quota|429|exhausted/i.test(last) ? "La IA está saturada o se ha agotado la cuota gratuita de hoy. Prueba más tarde. " : "") + "(" + last.slice(0, 200) + ")");
 }
 
+function athletesText(p: any) {
+  const a = Array.isArray(p.athletes) ? p.athletes.slice(0, 6) : [];
+  if (!a.length) return "";
+  const list = a.map((x: any) => `- ${clean(x.name, 40)}: objetivo ${clean(x.goal, 40)}, unas ${Number(x.kcal) || 2000} kcal y ${Number(x.protein) || 120} g de proteína al día`).join("\n");
+  const rest = Math.max(0, (Number(p.people) || 2) - a.length);
+  return `
+ENTRENAMIENTO (app Instrucción): estas personas de la casa entrenan y necesitan su propio plato en CADA comida:
+${list}
+Para cada comida pon en "athletes" un plato para cada una, con "servings": 1, ajustado a su objetivo (reparte sus kcal y proteína del día entre las comidas pedidas; más proteína y verdura, menos fritos y azúcar; si es perder grasa, ración contenida y saciante).
+Puede parecerse al plato de los demás (mismos ingredientes base para cocinar a la vez) pero adaptado. El plato principal "recipe" es para las otras ${rest} ${rest === 1 ? "persona" : "personas"} ("servings": ${rest || 1}).`;
+}
+
 function menuPrompt(p: any) {
   const days = (p.days || []).map((d: any) => `- ${d.label} (${d.date}): tiempo para cocinar ${d.time || "normal"}`).join("\n");
   const meals = (p.meals || ["comida", "cena"]).join(", ");
   return `Eres el cocinero de casa de una familia española. Prepara un menú para estos días:
 ${days}
 
-Comidas de cada día: ${meals}. Para ${p.people || 2} personas.
+Comidas de cada día: ${meals}. Para ${p.people || 2} personas.${athletesText(p)}
 Tipo de cocina que quieren: ${(p.cuisines || []).join(", ") || "variada, mediterránea"}.
 Presupuesto: ${p.budget || "normal"}. Objetivo: ${p.goal || "equilibrado"}.
 Tiempo: "rápido" = 20 min máximo, "normal" = unos 40 min, "sin prisa" = puede ser elaborado o de horno.
@@ -139,7 +151,7 @@ ${rules(p)}
 Responde SOLO con este JSON, sin texto antes ni después:
 {
   "title": "título corto del menú",
-  "days": [{"date": "AAAA-MM-DD", "label": "Lunes 21", "meals": [{"meal": "comida", "recipe": ${RECIPE_SHAPE}}]}],
+  "days": [{"date": "AAAA-MM-DD", "label": "Lunes 21", "meals": [{"meal": "comida", "recipe": ${RECIPE_SHAPE}${Array.isArray(p.athletes) && p.athletes.length ? `, "athletes": [{"name": "nombre de la persona que entrena", "recipe": ${RECIPE_SHAPE}}]` : ""}}]}],
   "prep": ["paso de preparación previa", "..."],
   "note": "una frase con la idea del menú"
 }`;
