@@ -8,4 +8,4 @@ App web instalable (Android e iPhone) de la familia Trinchera. Dices qué te ape
 - Demo sin servidor: abrir con `?demo`.
 
 ## Instrucción
-En `instruccion/` vive Instrucción, el entrenador personal de la familia (web en /rancho/instruccion/). Misma cuenta; de momento guarda sus datos en el perfil del usuario de Supabase.
+Instrucción, el entrenador personal de la familia, vive en su propio repositorio (DumasCougar/instruccion). `instruccion/` solo redirige a su nueva dirección. `familia/` tiene la lista de apps y el aviso de apps nuevas.

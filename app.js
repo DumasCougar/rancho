@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.17.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -20,7 +20,7 @@ const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['cena', 'Cena']]
 const CUISINES = ['Mediterránea', 'Casera española', 'De cuchara', 'Rápida', 'Ligera', 'Proteica', 'Vegetariana', 'Italiana', 'Asiática', 'Mexicana', 'Para niños', 'Low cost'];
 const APPLIANCES = ['Horno', 'Microondas', 'Freidora de aire', 'Robot de cocina (tipo Thermomix)', 'Olla exprés', 'Olla lenta', 'Plancha o grill', 'Batidora', 'Wok', 'Barbacoa', 'Panificadora', 'Sandwichera'];
 const AVANZADA_URL = 'https://dumascougar.github.io/senda-web/';
-const INSTRUCCION_URL = 'https://dumascougar.github.io/rancho/instruccion/';
+const INSTRUCCION_URL = 'https://dumascougar.github.io/instruccion/';
 const DIETS = ['Omnívora', 'Pescetariana', 'Vegetariana', 'Vegana', 'Sin gluten', 'Sin lactosa'];
 const isoDay = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const todayIso = () => isoDay(new Date());

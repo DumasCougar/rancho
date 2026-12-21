@@ -1,61 +1,9 @@
 <!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Instrucción · el Sargento te entrena</title>
-<meta name="description" content="Entrenador personal de la familia Trinchera: entrenamiento funcional sin gimnasio, tablas de gimnasio y seguimiento.">
-<meta name="theme-color" content="#F6F4EE">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Instrucción">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=0.2.1">
-</head>
-<body>
-
-<section id="login" class="login" hidden>
-  <div class="login-card">
-    <img src="icons/logo.svg" alt="" class="login-logo" width="84" height="92">
-    <h1>Instrucción</h1>
-    <p class="claim">El Sargento te prepara cada día la instrucción.<br>Sin gimnasio, o con él.</p>
-    <form id="loginForm" autocomplete="on">
-      <label for="lEmail">Correo</label>
-      <input id="lEmail" type="email" autocomplete="username" required>
-      <label for="lPass">Contraseña</label>
-      <input id="lPass" type="password" autocomplete="current-password" required>
-      <button id="lBtn" class="btn primary wide" type="submit">Entrar</button>
-      <p id="lMsg" class="msg" role="alert"></p>
-      <p class="soft small">Es la misma cuenta de Avanzada y Rancho.</p>
-    </form>
-    <p class="ver" id="lVer"></p>
-  </div>
-</section>
-
-<div id="app" hidden>
-  <header class="top">
-    <div class="brand"><img src="icons/logo.svg" alt="" width="30" height="33"><b>Instrucción</b></div>
-    <button id="meBtn" class="avatar" aria-label="Mi cuenta"></button>
-  </header>
-  <main id="view" tabindex="-1"></main>
-  <nav class="tabs" aria-label="Secciones">
-    <button data-tab="hoy" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 12 4l8 16h-3.2L12 10.4 7.2 20z"/></svg><span>Hoy</span></button>
-    <button data-tab="semana"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h3v18H4V4h3zm-1 8v10h12V10zm2 2h3v3H8z"/></svg><span>Semana</span></button>
-    <button data-tab="gym"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h2V7h3v4h10V7h3v3h2v4h-2v3h-3v-4H7v4H4v-3H2z"/></svg><span>Gimnasio</span></button>
-    <button data-tab="progreso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18v2H3zm2-3 5-6 4 3 5-8 1.7 1-6.2 10-4-3-4.9 5.9z"/></svg><span>Progreso</span></button>
-  </nav>
-</div>
-
-<div id="sheet" class="sheet" hidden><div class="sheet-card" role="dialog" aria-modal="true"><button class="x" id="sheetX" aria-label="Cerrar">×</button><div id="sheetBody"></div></div></div>
-<div id="player" class="player" hidden></div>
-<div id="toast" class="toast" role="status" hidden></div>
-
-<script>if (/[?&]demo\b/.test(location.search)) document.write('<script src="demo.js"><\/script>');</script>
-<script src="../familia/novedades.js?v=1"></script>
-<script src="app.js?v=0.2.1"></script>
-</body>
-</html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrucción se ha mudado</title>
+<script>
+// Instrucción vive ahora en su propia dirección para poder instalarse como app
+location.replace('https://dumascougar.github.io/instruccion/' + location.search + location.hash);
+</script>
+<meta http-equiv="refresh" content="0; url=https://dumascougar.github.io/instruccion/">
+</head><body style="font-family:sans-serif;padding:24px">Instrucción se ha mudado a <a href="https://dumascougar.github.io/instruccion/">dumascougar.github.io/instruccion</a>.</body></html>
