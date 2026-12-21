@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.16.1';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -394,7 +394,7 @@ const fmtN = n => String(Math.round(n * 100) / 100).replace('.', ',');
 function totalQty(cant, peso, pu) {
   const c = num(cant), p = num(peso);
   if (c && p) { let v = c * p, u = pu; if (u === 'g' && v >= 1000) { v /= 1000; u = 'kg'; } if (u === 'ml' && v >= 1000) { v /= 1000; u = 'l'; }
-    return c === 1 ? `${fmtN(v)} ${u}` : `${fmtN(v)} ${u} (${fmtN(c)} × ${fmtN(p)} ${pu})`; }
+    return `${fmtN(v)} ${u} (${fmtN(c)} × ${fmtN(p)} ${pu})`; }
   if (p) return `${fmtN(p)} ${pu}`;
   if (c) return `${fmtN(c)} ud`;
   return '';
@@ -403,12 +403,12 @@ function qtyParts(q) {
   const t = String(q || '').trim(); const m = t.match(/\((\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\)\s*$/i);
   if (m) return { cant: m[1], peso: m[2], pu: m[3].toLowerCase() };
   const [n, u] = splitQty(t); const ul = (u || '').toLowerCase();
-  if (WUNITS.includes(ul)) return { cant: '1', peso: n, pu: ul };
+  if (WUNITS.includes(ul)) return { cant: '', peso: n, pu: ul };
   if (!ul || ul === 'ud' || ul === 'uds' || ul === 'unidades') return { cant: n, peso: '', pu: 'g' };
   return { cant: n, peso: '', pu: 'g', other: u };
 }
 // Unidades que hay de un producto, para la columna «Uds» de la despensa
-function unitsOf(q) { const p = qtyParts(q); if (p.other) { const n = num(p.cant); if (!n) return null; if (/^docenas?$/i.test(p.other)) return fmtN(n * 12); return /^(latas?|botes?|paquetes?|bolsas?|manojos?|botellas?|cajas?|tarros?|bandejas?|bricks?)$/i.test(p.other) ? fmtN(n) : null; } const c = num(p.cant); return c ? fmtN(c) : (p.peso ? '1' : null); }
+function unitsOf(q) { const p = qtyParts(q); if (p.other) { const n = num(p.cant); if (!n) return null; if (/^docenas?$/i.test(p.other)) return fmtN(n * 12); return /^(latas?|botes?|paquetes?|bolsas?|manojos?|botellas?|cajas?|tarros?|bandejas?|bricks?)$/i.test(p.other) ? fmtN(n) : null; } const c = num(p.cant); return c ? fmtN(c) : null; }
 function productFields(pre, v = {}) {
   return `<label for="${pre}N">Descripción</label><input id="${pre}N" data-voice${pre === 'pan' ? '="pantry"' : ''} value="${esc(v.name || '')}" placeholder="Ej.: yogur natural" maxlength="120" autocomplete="off">
     <div class="addrow" style="margin:8px 0 0;align-items:flex-end">
