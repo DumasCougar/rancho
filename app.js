@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -387,7 +387,42 @@ async function flushQueue() {
 }
 const nice = t => { const x = String(t || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es-ES'); return x ? x[0].toLocaleUpperCase('es-ES') + x.slice(1) : x; };
 const UNITS = ['ud', 'g', 'kg', 'ml', 'l', 'paquete', 'lata', 'bote', 'docena', 'bolsa', 'manojo'];
-function splitQty(q) { const m = String(q || '').trim().match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/); return m ? [m[1], m[2]] : ['', String(q || '').trim()]; }
+function splitQty(q) { const t = String(q || '').trim().replace(/\s*\([^)]*\)\s*$/, ''); const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/); return m ? [m[1], m[2]] : ['', t]; }
+// Cantidad × peso por unidad = total. Se guarda como «1,5 kg (3 × 500 g)» para que el resto de Rancho lea el total.
+const WUNITS = ['g', 'kg', 'ml', 'l'];
+const fmtN = n => String(Math.round(n * 100) / 100).replace('.', ',');
+function totalQty(cant, peso, pu) {
+  const c = num(cant), p = num(peso);
+  if (c && p) { let v = c * p, u = pu; if (u === 'g' && v >= 1000) { v /= 1000; u = 'kg'; } if (u === 'ml' && v >= 1000) { v /= 1000; u = 'l'; }
+    return c === 1 ? `${fmtN(v)} ${u}` : `${fmtN(v)} ${u} (${fmtN(c)} × ${fmtN(p)} ${pu})`; }
+  if (p) return `${fmtN(p)} ${pu}`;
+  if (c) return `${fmtN(c)} ud`;
+  return '';
+}
+function qtyParts(q) {
+  const t = String(q || '').trim(); const m = t.match(/\((\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l)\)\s*$/i);
+  if (m) return { cant: m[1], peso: m[2], pu: m[3].toLowerCase() };
+  const [n, u] = splitQty(t); const ul = (u || '').toLowerCase();
+  if (WUNITS.includes(ul)) return { cant: '1', peso: n, pu: ul };
+  if (!ul || ul === 'ud' || ul === 'uds' || ul === 'unidades') return { cant: n, peso: '', pu: 'g' };
+  return { cant: n, peso: '', pu: 'g', other: u };
+}
+function productFields(pre, v = {}) {
+  return `<label for="${pre}N">Descripción</label><input id="${pre}N" data-voice${pre === 'pan' ? '="pantry"' : ''} value="${esc(v.name || '')}" placeholder="Ej.: yogur natural" maxlength="120" autocomplete="off">
+    <div class="addrow" style="margin:8px 0 0;align-items:flex-end">
+      <div style="flex:1"><label for="${pre}C">Cantidad (ud)</label><input id="${pre}C" inputmode="decimal" value="${esc(v.cant || '')}" placeholder="Ej.: 4"></div>
+      <div style="flex:1.4"><label for="${pre}P">Peso por ud</label><div class="addrow" style="margin:0"><input id="${pre}P" inputmode="decimal" value="${esc(v.peso || '')}" placeholder="125" style="flex:1;min-width:0"><select id="${pre}U" style="flex:0 0 64px" aria-label="Unidad de peso">${WUNITS.map(u => `<option ${u === (v.pu || 'g') ? 'selected' : ''}>${u}</option>`).join('')}</select></div></div></div>
+    <div class="addrow" style="margin:8px 0 0;align-items:flex-end">
+      <div style="flex:1"><label for="${pre}T">Total</label><input id="${pre}T" readonly tabindex="-1" placeholder="—" style="background:#f4efe4;font-weight:600"></div>
+      <div style="flex:1.4"><label for="${pre}S">Sección</label><select id="${pre}S"><option value="">Automática</option>${SECTIONS.map(x => `<option ${x === v.section ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>`;
+}
+function wireProductFields(root, pre) {
+  const g = id => root.querySelector('#' + pre + id);
+  const upd = () => { g('T').value = totalQty(g('C').value, g('P').value, g('U').value).replace(/\s*\(.*\)$/, ''); const so = g('S').options[0]; so.textContent = g('N').value.trim() ? 'Automática · ' + guessSection(g('N').value) : 'Automática'; };
+  ['N', 'C', 'P'].forEach(k => g(k).addEventListener('input', upd)); g('U').addEventListener('change', upd); upd();
+  return { name: () => g('N').value.trim(), qty: () => totalQty(g('C').value, g('P').value, g('U').value), section: n => g('S').value || guessSection(n),
+    reset: () => { ['N', 'C', 'P'].forEach(k => (g(k).value = '')); g('S').value = ''; upd(); g('N').focus(); } };
+}
 async function saveItems(rows) {
   rows.forEach(r => { r.household_id = hh.id; r.updated_by = myName(); if (r.name && !r.deleted) r.name = nice(r.name); });
   const byId = new Map(items.map(i => [i.id, i]));
@@ -1401,11 +1436,9 @@ function renderPantry() {
   let html = `<div class="head"><div><span class="kicker">${pan.length ? `${pan.length} cosas en casa` : 'Lo que tienes en casa'}</span><h2>Despensa</h2><p>El menú gasta primero lo que hay aquí.</p></div></div>
     <button class="btn accent wide" id="ticketBtn">📷 Foto del ticket de la compra</button>
     <form id="addPan" style="margin:12px 0">
-      <input id="panIn" data-voice="pantry" placeholder="Escribe o pulsa 🎤 y dilo" maxlength="120" autocomplete="off">
-      <div class="addrow" style="margin:8px 0 0"><input id="panQ" inputmode="decimal" placeholder="Cantidad" style="flex:0 0 96px">
-        <select id="panU" style="flex:0 0 112px">${UNITS.map(u => `<option ${u === 'ud' ? 'selected' : ''}>${u}</option>`).join('')}</select>
-        <button class="btn primary" style="flex:1">Añadir</button></div>
-      <div class="addrow" style="margin:8px 0 0"><input id="panPrice" inputmode="decimal" placeholder="Precio € (opcional)" style="flex:0 0 150px"><input id="panNote" data-voice placeholder="Nota (opcional): caduca el viernes…" maxlength="200" style="flex:1"></div></form>`;
+      ${productFields('pan')}
+      <div class="addrow" style="margin:8px 0 0"><input id="panPrice" inputmode="decimal" placeholder="Precio € (opcional)" aria-label="Precio" style="flex:0 0 150px"><input id="panNote" data-voice placeholder="Nota (opcional): caduca el viernes…" aria-label="Nota" maxlength="200" style="flex:1"></div>
+      <button class="btn primary wide" style="margin-top:8px">Añadir a la despensa</button></form>`;
   if (pan.length > 3) html += `<input id="panSearch" type="search" placeholder="🔍 Buscar en la despensa" autocomplete="off" style="margin-bottom:4px">`;
   if (!pan.length) html += `<div class="empty"><b>No hay nada apuntado</b>Haz una foto al ticket al volver del súper o apunta lo que tengas en la nevera.</div>`;
   if (pan.length) html += `<p class="soft" style="font-size:13px;margin:4px 2px 0">Arrastra con ⠿ para cambiar de sección · toca un producto para editarlo o añadir una nota</p>`;
@@ -1418,16 +1451,16 @@ function renderPantry() {
   if (pan.length) html += `<div class="toolbar" style="margin-top:14px"><button class="btn sm ghost" id="useNow">Preparar menú con esto</button><button class="btn sm link" id="emptyPan">Vaciar despensa</button></div>`;
   $('view').innerHTML = html;
   bindItems($('view'));
+  const pf = wireProductFields($('addPan'), 'pan');
   $('addPan').onsubmit = e => {
     e.preventDefault();
-    const q = $('panQ').value.trim(), u = $('panU').value, t = $('panIn').value.trim(), note = $('panNote').value.trim(), price = $('panPrice').value.trim(); if (!t) return;
-    $('panIn').value = ''; $('panQ').value = ''; $('panNote').value = ''; $('panPrice').value = ''; $('panIn').focus();
-    if (q || note || price) {
-      let name = t, qty = q ? `${q.replace('.', ',')} ${u}` : '';
-      if (!q) { const p = parseSpoken(t)[0]; if (p) { name = p.name; qty = p.qty; } }
-      if (price) savePrice(name, price, qty);
-      saveItems([{ id: uid(), kind: 'pantry', name, qty, note, section: guessSection(name), done: false, deleted: false, source: 'mano', list: '' }]).then(render);
-    } else addManual('pantry', t);
+    const t = pf.name(), note = $('panNote').value.trim(), price = $('panPrice').value.trim(); if (!t) return;
+    let name = t, qty = pf.qty();
+    if (!qty) { const p = parseSpoken(t)[0]; if (p) { name = p.name; qty = p.qty; } }
+    const section = pf.section(name);
+    pf.reset(); $('panNote').value = ''; $('panPrice').value = '';
+    if (price) savePrice(name, price, qty);
+    saveItems([{ id: uid(), kind: 'pantry', name: name[0].toUpperCase() + name.slice(1), qty, note, section, done: false, deleted: false, source: 'mano', list: '' }]).then(render);
   };
   document.querySelectorAll('[data-edit]').forEach(el => el.onclick = () => editPantry(items.find(x => x.id === el.closest('.item').dataset.id)));
   document.querySelectorAll('#view .handle').forEach(h => h.addEventListener('pointerdown', startDrag));
@@ -1470,21 +1503,21 @@ function startDrag(e) {
 }
 function editPantry(it) {
   if (!it) return;
-  const [n, u] = splitQty(it.qty);
-  const unit = UNITS.includes(u) ? u : (u ? u : 'ud');
+  const qp = qtyParts(it.qty);
   const b = openSheet(`<h2>Editar</h2>
-    <label for="epN">Producto</label><input id="epN" value="${esc(nice(it.name))}" maxlength="80">
-    <label>Cantidad</label><div class="addrow" style="margin:0"><input id="epQ" inputmode="decimal" value="${esc(n)}" placeholder="Cantidad" style="flex:1">
-      <select id="epU" style="flex:0 0 130px">${[...new Set([...UNITS, unit])].map(x => `<option ${x === unit ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-    <label for="epP">Precio que te costó (€)</label><input id="epP" inputmode="decimal" placeholder="Ej.: 2,35" value="${esc(String((hh?.settings?.prices || {})[norm(it.name)]?.p ?? '').replace('.', ','))}">
+    ${productFields('ep', { name: nice(it.name), cant: qp.cant, peso: qp.peso, pu: qp.pu, section: it.section })}
+    ${qp.other ? `<p class="soft" style="font-size:13px;margin:4px 0 0">Ahora pone: ${esc(it.qty)}. Si no cambias cantidad ni peso, se queda así.</p>` : ''}
+    <label for="epPr">Precio que te costó (€)</label><input id="epPr" inputmode="decimal" placeholder="Ej.: 2,35" value="${esc(String((hh?.settings?.prices || {})[norm(it.name)]?.p ?? '').replace('.', ','))}">
     <label for="epNote">Nota</label><textarea id="epNote" data-voice rows="2" maxlength="200" placeholder="Caduca el viernes, es para la tarta, está en el congelador de abajo…">${esc(it.note || '')}</textarea>
-    <label for="epS">Sección</label><select id="epS">${SECTIONS.map(x => `<option ${x === it.section ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <div class="actions"><button class="btn primary" id="epOk">Guardar</button><button class="btn ghost" id="epDel">Ya no queda</button></div>`);
+  const ef = wireProductFields(b, 'ep');
   b.querySelector('#epOk').onclick = async () => {
-    const q = b.querySelector('#epQ').value.trim(), pr = b.querySelector('#epP').value.trim(), nm = b.querySelector('#epN').value || it.name;
+    const pr = b.querySelector('#epPr').value.trim(), nm = ef.name() || it.name;
+    const untouched = qp.other && b.querySelector('#epC').value === qp.cant && !b.querySelector('#epP').value;
+    const qty = untouched ? it.qty : ef.qty();
     const old = (hh?.settings?.prices || {})[norm(it.name)]?.p;
-    if (pr && num(pr) !== old) savePrice(nm, pr, q ? `${q.replace('.', ',')} ${b.querySelector('#epU').value}` : it.qty);
-    closeSheet(); await saveItems([{ ...it, name: b.querySelector('#epN').value || it.name, qty: q ? `${q.replace('.', ',')} ${b.querySelector('#epU').value}` : '', section: b.querySelector('#epS').value, note: b.querySelector('#epNote').value.trim() }]); render();
+    if (pr && num(pr) !== old) savePrice(nm, pr, qty);
+    closeSheet(); await saveItems([{ ...it, name: nm, qty, section: b.querySelector('#epS').value || it.section || guessSection(nm), note: b.querySelector('#epNote').value.trim() }]); render();
   };
   b.querySelector('#epDel').onclick = async () => { closeSheet(); await saveItems([{ ...it, deleted: true }]); render(); };
 }
