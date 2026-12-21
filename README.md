@@ -6,3 +6,6 @@ App web instalable (Android e iPhone) de la familia Trinchera. Dices qué te ape
 - Usuarios y datos: Supabase (mismo proyecto que Avanzada, tablas `rancho_*`). Ver `supabase.sql`.
 - IA: función `supabase/functions/rancho-ai` con Gemini (secreto `GEMINI_API_KEY`).
 - Demo sin servidor: abrir con `?demo`.
+
+## Instrucción
+En `instruccion/` vive Instrucción, el entrenador personal de la familia (web en /rancho/instruccion/). Misma cuenta; de momento guarda sus datos en el perfil del usuario de Supabase.
