@@ -1,1 +1,1 @@
-{ "version": "1.16.1", "notes": "Se puede dejar en blanco las unidades o el peso" }
+{ "version": "1.16.2", "notes": "Los huecos vacíos de cantidad y peso ya no parecen rellenos" }

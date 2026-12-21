@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.16.1';
+const APP_VERSION = '1.16.2';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -412,8 +412,8 @@ function unitsOf(q) { const p = qtyParts(q); if (p.other) { const n = num(p.cant
 function productFields(pre, v = {}) {
   return `<label for="${pre}N">Descripción</label><input id="${pre}N" data-voice${pre === 'pan' ? '="pantry"' : ''} value="${esc(v.name || '')}" placeholder="Ej.: yogur natural" maxlength="120" autocomplete="off">
     <div class="addrow" style="margin:8px 0 0;align-items:flex-end">
-      <div style="flex:1"><label for="${pre}C">Cantidad (ud)</label><input id="${pre}C" inputmode="decimal" value="${esc(v.cant || '')}" placeholder="Ej.: 4"></div>
-      <div style="flex:1.4"><label for="${pre}P">Peso por ud</label><div class="addrow" style="margin:0"><input id="${pre}P" inputmode="decimal" value="${esc(v.peso || '')}" placeholder="125" style="flex:1;min-width:0"><select id="${pre}U" style="flex:0 0 64px" aria-label="Unidad de peso">${WUNITS.map(u => `<option ${u === (v.pu || 'g') ? 'selected' : ''}>${u}</option>`).join('')}</select></div></div></div>
+      <div style="flex:1"><label for="${pre}C">Cantidad (ud)</label><input id="${pre}C" inputmode="decimal" value="${esc(v.cant || '')}" placeholder="Opcional"></div>
+      <div style="flex:1.4"><label for="${pre}P">Peso por ud</label><div class="addrow" style="margin:0"><input id="${pre}P" inputmode="decimal" value="${esc(v.peso || '')}" placeholder="Opcional" style="flex:1;min-width:0"><select id="${pre}U" style="flex:0 0 64px" aria-label="Unidad de peso">${WUNITS.map(u => `<option ${u === (v.pu || 'g') ? 'selected' : ''}>${u}</option>`).join('')}</select></div></div></div>
     <div class="addrow" style="margin:8px 0 0;align-items:flex-end">
       <div style="flex:1"><label for="${pre}T">Total</label><input id="${pre}T" readonly tabindex="-1" placeholder="—" style="background:#f4efe4;font-weight:600"></div>
       <div style="flex:1.4"><label for="${pre}S">Sección</label><select id="${pre}S"><option value="">Automática</option>${SECTIONS.map(x => `<option ${x === v.section ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>`;
