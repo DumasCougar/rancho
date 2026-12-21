@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const BASE = (document.currentScript && document.currentScript.src || location.href).replace(/[^/]*$/, '');
-  const KEY = 'trinchera.novedades.';
+  const KEY = 'trinchera.novedades2.';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const get = (u, d) => { try { return JSON.parse(localStorage.getItem(KEY + u) || 'null') || d; } catch { return d; } };
   const set = (u, v) => { try { localStorage.setItem(KEY + u, JSON.stringify(v)); } catch {} };
@@ -55,8 +55,9 @@
       if (!navigator.onLine || /[?&]demo\b/.test(location.search) && !/[?&]novedades\b/.test(location.search)) return;
       const user = o.user || 'x'; const st = get(user, {});
       const cat = await fetch(BASE + 'apps.json', { cache: 'no-cache' }).then(r => r.json());
-      const has = await o.has();
-      const list = (cat.apps || []).filter(a => a.id !== o.current && has[a.id] === false && !st[a.id]?.never && !(st[a.id]?.until > Date.now()));
+      const test = /[?&]probaravisos\b/.test(location.search);   // para verlo aunque ya tengas todas las apps
+      const has = test ? {} : await o.has();
+      const list = (cat.apps || []).filter(a => a.id !== o.current && (test || has[a.id] === false && !st[a.id]?.never && !(st[a.id]?.until > Date.now())));
       const step = () => { const app = list.shift(); if (app && !document.querySelector('.tn-back')) show(app, user, o.open, list.length ? step : null); };
       if (list.length) setTimeout(step, o.delay ?? 2500);
     } catch {}
