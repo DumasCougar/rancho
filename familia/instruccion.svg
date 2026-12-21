@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"><rect width="600" height="300" fill="#F6F4EE"/><circle cx="470" cy="60" r="140" fill="#EFE7D6"/><rect x="0" y="246" width="600" height="54" fill="#071230"/><rect x="0" y="246" width="600" height="6" fill="#C8975A"/><g transform="translate(220 22) scale(0.95)"><path d="M30,20 H170 V118 L100,208 L30,118 Z" fill="#071230"/><polyline points="62,78 100,44 138,78" fill="none" stroke="#C8975A" stroke-width="16"/><polyline points="62,110 100,76 138,110" fill="none" stroke="#F6F4EE" stroke-width="16"/><polyline points="62,142 100,108 138,142" fill="none" stroke="#F6F4EE" stroke-width="16"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">
+<defs><linearGradient id="am" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FCE3C4"/><stop offset=".7" stop-color="#FBF0E2"/></linearGradient></defs>
+<rect width="800" height="400" fill="url(#am)"/>
+<g transform="translate(560 300)"><g stroke="#F0B96B" stroke-width="10" stroke-linecap="round" opacity=".6"><line x1="0" y1="-120" x2="0" y2="-190"/><line x1="85" y1="-85" x2="135" y2="-135"/><line x1="-85" y1="-85" x2="-135" y2="-135"/><line x1="120" y1="0" x2="190" y2="0"/><line x1="-120" y1="0" x2="-190" y2="0"/><line x1="46" y1="-111" x2="73" y2="-176"/><line x1="-46" y1="-111" x2="-73" y2="-176"/></g><circle r="95" fill="#F2A65A"/></g>
+<rect y="300" width="800" height="100" fill="#3F5A4B"/><rect y="300" width="800" height="8" fill="#5E7B6A"/>
+<g stroke="#071230" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="560" cy="112" r="17" fill="#071230" stroke="none"/>
+<path d="M560 136 L560 206" stroke-width="18"/>
+<path d="M558 142 L526 104 L512 64 M562 142 L594 104 L608 64" stroke-width="12"/>
+<path d="M558 204 L530 250 L518 296 M562 204 L590 250 L602 296" stroke-width="14"/></g>
+<g transform="translate(690 250)"><path d="M-20 0 a20 20 0 0 1 40 0" fill="none" stroke="#13213F" stroke-width="7"/><circle cy="20" r="26" fill="#13213F"/><rect x="-14" y="14" width="28" height="6" rx="3" fill="#C8975A"/></g>
+<g transform="translate(420 262)"><rect x="-6" y="0" width="12" height="30" fill="#13213F"/><rect x="-34" y="10" width="68" height="10" rx="4" fill="#13213F"/><rect x="-44" y="-4" width="14" height="38" rx="4" fill="#C8975A"/><rect x="30" y="-4" width="14" height="38" rx="4" fill="#C8975A"/></g>
+<g transform="translate(70 50) scale(1.15)"><path d="M30,20 H170 V118 L100,208 L30,118 Z" fill="#071230"/><polyline points="62,78 100,44 138,78" fill="none" stroke="#C8975A" stroke-width="16"/><polyline points="62,110 100,76 138,110" fill="none" stroke="#fff" stroke-width="16"/><polyline points="62,142 100,108 138,142" fill="none" stroke="#fff" stroke-width="16"/></g>
+</svg>

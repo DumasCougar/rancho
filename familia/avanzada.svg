@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300"><rect width="600" height="300" fill="#F6F4EE"/><circle cx="470" cy="60" r="140" fill="#EFE7D6"/><rect x="0" y="246" width="600" height="54" fill="#071230"/><rect x="0" y="246" width="600" height="6" fill="#C8975A"/><g transform="translate(220 22) scale(0.95)"><path d="M100,208 L47.4,120.9 A62,62 0 1 1 152.6,120.9 Z" fill="#071230"/><polygon points="56,130 88,50 112,50 144,130 124,130 100,72 76,130" fill="#F6F4EE"/><polygon points="100,98 113,130 87,130" fill="#C8975A"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBE9CF"/><stop offset="1" stop-color="#F6F4EE"/></linearGradient></defs>
+<rect width="800" height="400" fill="url(#sky)"/>
+<circle cx="600" cy="120" r="54" fill="#F2C178"/><circle cx="600" cy="120" r="80" fill="#F2C178" opacity=".25"/>
+<g fill="none" stroke="#E4D7BE" stroke-width="2"><path d="M0 120 C120 90 200 150 320 110 S560 60 800 90"/><path d="M0 160 C140 130 220 190 340 150 S580 100 800 130"/><path d="M0 200 C150 170 240 230 360 190 S600 140 800 170"/></g>
+<path d="M300 330 L430 150 L500 230 L560 170 L700 330 Z" fill="#9FB3C8"/>
+<path d="M430 150 L458 189 L440 182 L425 196 L410 178 Z" fill="#fff"/>
+<path d="M560 170 L582 200 L566 196 L552 206 L545 191 Z" fill="#fff"/>
+<path d="M260 340 L360 230 L430 290 L520 210 L640 300 L800 220 L800 400 L260 400 Z" fill="#5E7B6A"/>
+<path d="M260 360 C380 320 470 350 560 330 S720 300 800 310 L800 400 L260 400 Z" fill="#3F5A4B"/>
+<path d="M330 390 C380 350 420 360 470 330 S540 290 590 300 S650 260 700 250" fill="none" stroke="#C8553D" stroke-width="5" stroke-dasharray="12 10" stroke-linecap="round"/>
+<g fill="#C8553D"><path d="M700 222 a16 16 0 0 1 16 16 c0 13 -16 30 -16 30 s-16 -17 -16 -30 a16 16 0 0 1 16 -16z"/></g><circle cx="700" cy="238" r="6" fill="#fff"/>
+<circle cx="470" cy="330" r="7" fill="#fff" stroke="#C8553D" stroke-width="4"/>
+<g transform="translate(60 70) scale(1.15)"><path d="M100,208 L47.4,120.9 A62,62 0 1 1 152.6,120.9 Z" fill="#071230"/><polygon points="56,130 88,50 112,50 144,130 124,130 100,72 76,130" fill="#F6F4EE"/><polygon points="100,98 113,130 87,130" fill="#C8975A"/></g>
+</svg>

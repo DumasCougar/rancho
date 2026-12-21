@@ -5,21 +5,39 @@
       "name": "Instrucción",
       "url": "https://dumascougar.github.io/instruccion/",
       "tag": "Nueva",
-      "desc": "Tu entrenador personal: el Sargento te prepara cada día la instrucción en casa, en el parque o en el gimnasio, con yoga, carrera y bici. Y se entiende con Rancho para que comas según tu objetivo."
+      "desc": "Tu entrenador personal. El Sargento te prepara cada día la instrucción, en casa, en el parque o en el gimnasio.",
+      "points": [
+        "Entrenamiento funcional sin gimnasio, y tablas si vas al gym",
+        "Yoga, estiramientos, carrera y bici",
+        "Diana con corneta para que no se te peguen las sábanas",
+        "Se entiende con Rancho para que comas según tu objetivo"
+      ]
     },
     {
       "id": "rancho",
       "name": "Rancho",
       "url": "https://dumascougar.github.io/rancho/",
       "tag": "",
-      "desc": "Menús sin pensar: dices qué te apetece y para qué días, y Rancho prepara el menú, las recetas y la lista de la compra."
+      "desc": "Menús sin pensar. Dices qué te apetece y para qué días, y Rancho te lo prepara todo.",
+      "points": [
+        "Menú de la semana con sus recetas",
+        "Lista de la compra y despensa al día",
+        "Lee el ticket del súper y lleva tus gastos",
+        "Compártelo con tu familia o con quien viva contigo"
+      ]
     },
     {
       "id": "avanzada",
       "name": "Avanzada",
       "url": "https://dumascougar.github.io/senda-web/",
       "tag": "",
-      "desc": "Rutas a pie y en 4x4 con mapas sin conexión: graba recorridos, carga rutas y vuelve a casa con la flecha."
+      "desc": "Rutas a pie y en 4x4 con mapas que funcionan sin cobertura.",
+      "points": [
+        "Descarga zonas de mapa y úsalas sin conexión",
+        "Graba recorridos y carga rutas GPX",
+        "Vuelta a casa con flecha y aviso si te sales",
+        "Vías de escalada, refugios y sitios emblemáticos"
+      ]
     }
   ]
 }
