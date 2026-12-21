@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.17.4';
+const APP_VERSION = '1.17.5';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -1840,43 +1840,19 @@ function prefsSheet(first = false) {
   paint();
 }
 
-let installEvt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+// «Mi cuenta» es común a toda la familia (familia/cuenta.js); aquí solo va lo particular de Rancho
 function accountSheet() {
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const b = openSheet(`<h2>Mi cuenta</h2><p>${esc(myName())}<br><span class="soft">${esc(session?.user?.email || '')}${me?.admin ? ' · Administrador' : ''}</span></p>
-    ${appsSt?.dias_prueba != null ? `<p class="tip">⏳ Estás en el periodo de prueba: te ${appsSt.dias_prueba === 1 ? 'queda 1 día' : `quedan ${appsSt.dias_prueba} días`}.</p>` : ''}
-    <div class="actions">
-      ${!standalone ? `<button class="btn accent" id="inst">📲 Instalar Rancho en el móvil</button>` : ''}
-      ${me?.admin ? '<button class="btn primary" id="admin">👥 Usuarios</button>' : ''}
-      <button class="btn ghost" id="avz">🧭 Avanzada · rutas a pie y en 4x4</button>
-      ${myMember() && 'diet_mode' in myMember() && instrMeta?.rancho ? `<button class="btn ghost" id="instr">💪 Mi menú: ${myMember().diet_mode === 'instruccion' ? 'Instrucción' : 'normal'}</button>` : `<a class="btn ghost" href="${INSTRUCCION_URL}" target="_blank" rel="noopener">💪 Instrucción · entrenador personal</a>`}
-      <button class="btn ghost" id="pass">Cambiar contraseña</button>
-      <button class="btn ghost" id="out">Cerrar sesión</button>
-    </div><p class="ver">Rancho versión ${APP_VERSION}${DEMO ? ' · DEMO' : ''} · <button class="btn link" id="chkUpd" style="min-height:0;padding:0;font-size:12px">Buscar actualización</button></p>`);
-  b.querySelector('#chkUpd').onclick = () => { closeSheet(); checkVersion(true); };
-  if (b.querySelector('#inst')) b.querySelector('#inst').onclick = async () => {
-    if (installEvt) { installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; closeSheet(); return; }
-    openSheet(`<h2>Instalar Rancho</h2>${ios ? '<p>En el iPhone, desde <b>Safari</b>:</p><ol><li>Pulsa el botón <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b>.</li><li>Pulsa <b>Añadir</b>.</li></ol>'
-      : '<p>En Android, desde <b>Chrome</b>:</p><ol><li>Pulsa el menú <b>⋮</b> de arriba a la derecha.</li><li>Elige <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li></ol>'}<p class="soft">Quedará con su icono, como una app más.</p>`);
-  };
-  if (b.querySelector('#admin')) b.querySelector('#admin').onclick = adminSheet;
-  if (b.querySelector('#instr')) b.querySelector('#instr').onclick = () => { closeSheet(); instruccionAsk(); };
-  b.querySelector('#avz').onclick = () => {
-    const s = openSheet(`<h2>Avanzada</h2><p>La app de rutas de la misma casa: caminos y pistas 4x4, mapas sin conexión, grabar recorridos y volver a casa con flecha.</p>
-      <p class="soft">Entras con esta misma cuenta. Si aún no la tienes activada, se activa al pulsar.</p>
-      <div class="actions"><button class="btn primary" id="avGo">Abrir Avanzada</button></div>`);
-    s.querySelector('#avGo').onclick = () => { closeSheet(); openAvanzada(); };
-  };
-  b.querySelector('#pass').onclick = () => {
-    const s = openSheet(`<h2>Cambiar contraseña</h2><label for="np">Nueva contraseña</label><input id="np" type="password" autocomplete="new-password" minlength="6"><div class="actions"><button class="btn primary" id="npOk">Guardar</button></div>`);
-    s.querySelector('#npOk').onclick = async () => {
-      const pw = s.querySelector('#np').value; if (pw.length < 6) return toast('Mínimo 6 caracteres');
-      try { await api('/auth/v1/user', { method: 'PUT', body: { password: pw } }); closeSheet(); toast('Contraseña cambiada'); } catch (err) { toast(errMsg(err)); }
-    };
-  };
-  b.querySelector('#out').onclick = () => confirmSheet('¿Cerrar sesión?', 'Para volver a entrar necesitarás conexión.', 'Cerrar sesión', () => logout());
+  TrincheraCuenta.open({
+    app: 'rancho', version: APP_VERSION + (DEMO ? ' · DEMO' : ''), name: myName(), email: session?.user?.email, admin: !!me?.admin, trialDays: appsSt?.dias_prueba,
+    own: [
+      hh && { icon: '🏠', label: 'Mi hogar', fn: householdSheet },
+      myMember() && 'diet_mode' in myMember() && instrMeta?.rancho && { icon: '🍽️', label: 'Mi menú', sub: myMember().diet_mode === 'instruccion' ? 'Instrucción' : 'normal', fn: instruccionAsk },
+    ],
+    sheet: (t, html) => openSheet(`<h2>${esc(t)}</h2>${html}`), close: closeSheet, users: adminSheet,
+    openApp: id => id === 'avanzada' ? openAvanzada() : open(INSTRUCCION_URL, '_blank', 'noopener'),
+    password: pw => api('/auth/v1/user', { method: 'PUT', body: { password: pw } }),
+    confirm: confirmSheet, logout: () => logout(), toast,
+  });
 }
 // Panel de usuarios común con Avanzada (usuarios.html), a pantalla completa
 function adminSheet() {

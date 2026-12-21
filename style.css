@@ -302,3 +302,7 @@ body.no-nav{--navh:0px}
 .chips:has(>button:nth-child(7)){grid-template-columns:repeat(4,minmax(0,1fr))}
 .chips:has(>button:nth-child(9)){grid-template-columns:repeat(5,minmax(0,1fr))}
 .chips>button{min-width:0;white-space:normal;text-align:center;line-height:1.15;padding-left:6px;padding-right:6px;font-size:clamp(11.5px,3.3vw,14px)}
+
+/* botones del menú: siempre en una línea (v1.17.5) */
+.toolbar:has(#gen){flex-wrap:nowrap;gap:6px}
+.toolbar:has(#gen)>.btn{flex:1 1 auto;min-width:0;padding:6px 8px;font-size:clamp(11.5px,3.3vw,14px);white-space:nowrap;gap:4px}
