@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Usuarios · familia Trinchera</title>
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="style.css?v=1.8.0">
+<link rel="stylesheet" href="style.css?v=1.20.0">
 <style>
   body{background:var(--paper)}
   .ubar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(12px + var(--st)) 16px 12px;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
@@ -14,9 +14,15 @@
   .wrapu{max-width:720px;margin:0 auto;padding:14px 16px calc(40px + var(--sb))}
   .ucard{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px;margin-bottom:8px}
   .ucard .chip.adm{background:var(--navy);color:#fff}
-  .more{margin:8px 0 0 48px;padding-top:8px;border-top:1px dashed var(--line)}
+  .more{margin:8px 0 0;padding-top:8px;border-top:1px dashed var(--line)}
+  .uapps{display:flex;gap:4px;margin:8px 0 0;overflow:hidden}
+  .uapps .chip{white-space:nowrap;padding:3px clamp(5px,1.7vw,9px);font-size:clamp(10.5px,3vw,12.5px);gap:3px}
+  .ubtns{display:flex;gap:6px;margin:8px 0 0}
+  .ubtns>.btn{flex:1 1 auto;min-width:0;padding:6px 6px;font-size:clamp(12px,3.4vw,14px);line-height:1.15;white-space:nowrap}
+  .ubtns.grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+  .ubtns.grid>.btn{white-space:normal;text-align:center;min-height:44px;padding:4px 2px;font-size:clamp(10.5px,2.95vw,13.5px)}
   .filters{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
-  .apps{display:flex;gap:14px;margin:6px 0 0}
+  .apps{display:flex;gap:10px;margin:6px 0 0}
   .apps label{display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink);margin:0}
 </style>
 </head>
@@ -25,6 +31,6 @@
 <div class="wrapu" id="root"><p class="soft">Cargando…</p></div>
 <div id="sheet" class="sheet" hidden><div class="sheet-card" role="dialog" aria-modal="true"><button class="x" id="sheetX" aria-label="Cerrar">×</button><div id="sheetBody"></div></div></div>
 <div id="toast" class="toast" role="status" hidden></div>
-<script src="usuarios.js?v=1.9.0"></script>
+<script src="usuarios.js?v=1.20.0"></script>
 </body>
 </html>

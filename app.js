@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.20.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -259,12 +259,12 @@ async function trialChecks() {
   if (pend.length && $('sheet').hidden && store.get('trialSeen', '') !== key) { store.set('trialSeen', key); adminSheet(); }
 }
 let trials = [];
-const appNames = a => (a || []).map(x => x === 'rancho' ? 'Rancho' : 'Avanzada').join(' y ') || 'ninguna app';
+const appNames = a => (a || []).map(x => ({ avanzada: 'Avanzada', rancho: 'Rancho', instruccion: 'Instrucción' })[x] || x).join(', ') || 'ninguna app';
 function trialsSheet() {
   const pend = trials.filter(t => t.expired && !t.reviewed), act = trials.filter(t => !t.expired), blk = trials.filter(t => t.expired && t.reviewed);
   const row = t => `<div class="person" data-t="${t.id}"><span class="avatar">${esc(initials(t.name || t.email))}</span><span class="grow"><b>${esc(t.name || t.email.split('@')[0])}</b><br><small class="soft">${esc(t.email)} · ${t.expired ? appNames(t.apps) : `quedan ${t.dias} días`}</small></span></div>
     <div class="row wrap" style="margin:0 0 10px 48px"><button class="btn sm ghost" data-x="30" data-id="${t.id}">＋30 días</button><button class="btn sm primary" data-x="inf" data-id="${t.id}">Para siempre</button>${t.expired && !t.reviewed ? `<button class="btn sm link" data-x="no" data-id="${t.id}">Dejar bloqueado</button>` : ''}</div>`;
-  const b = openSheet(`<h2>Pruebas de 30 días</h2><p class="soft">Las cuentas nuevas tienen 30 días en Avanzada y Rancho. Al acabar se bloquean hasta que decidas.</p>
+  const b = openSheet(`<h2>Pruebas de 30 días</h2><p class="soft">Las cuentas nuevas tienen 30 días en Avanzada, Rancho e Instrucción. Al acabar se bloquean hasta que decidas.</p>
     ${pend.length ? `<label>Han terminado (${pend.length})</label><div class="box">${pend.map(row).join('')}</div>` : ''}
     ${act.length ? `<label>De prueba (${act.length})</label><div class="box">${act.map(row).join('')}</div>` : ''}
     ${blk.length ? `<label>Bloqueados (${blk.length})</label><div class="box">${blk.map(row).join('')}</div>` : ''}

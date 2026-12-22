@@ -78,7 +78,7 @@ window.RanchoDemo = function () {
     async del(t, f) { D[t] = T(t).filter(r => !match(r, f)); save(); },
     async rpc(fn, a) {
       await wait(60);
-      if (fn === 'apps_status') return { avanzada: true, rancho: true, dias_prueba: null };
+      if (fn === 'apps_status') return { avanzada: true, rancho: true, instruccion: true, dias_prueba: null };
       if (fn === 'admin_trials') return T('demo_trials');
       if (fn === 'admin_people') return [{ id: ME.id, email: ME.email, name: ME.name, admin: true, avanzada: true, rancho: true, access_until: null, expired: false }, ...T('demo_trials').map(t => ({ ...t, avanzada: !t.expired, rancho: !t.expired, access_until: t.dias < 9000 ? 'x' : null }))];
       if (fn === 'admin_hide') { const t = T('demo_trials').find(x => x.id === a.uid); if (t) t.hidden = a.p_hidden; save(); return; }

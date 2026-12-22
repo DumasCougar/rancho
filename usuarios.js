@@ -1,5 +1,5 @@
-// Usuarios · panel común de administración para Avanzada y Rancho (v1.8.0)
-// Lo abren las dos apps (web y Android) para que el menú de usuarios sea el mismo en todas.
+// Usuarios · panel común de administración para Avanzada, Rancho e Instrucción (v1.20.0)
+// Lo abren las tres apps (web y Android) para que el menú de usuarios sea el mismo en todas.
 'use strict';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
@@ -78,24 +78,26 @@ async function load() {
 }
 
 // ---------------------------------------------------------------- pantalla
-const appsOf = u => u.expired ? (u.apps || []) : [u.avanzada ? 'avanzada' : null, u.rancho ? 'rancho' : null].filter(Boolean);
+const APPS = [['avanzada', 'Avanzada'], ['rancho', 'Rancho'], ['instruccion', 'Instrucción']];
+const appsOf = u => u.expired ? (u.apps || []) : APPS.map(a => a[0]).filter(a => u[a]);
 const state = u => u.admin ? ['adm', 'Administrador'] : u.expired ? (u.reviewed ? ['warn', '⛔ Bloqueado'] : ['warn', '⏳ Prueba terminada'])
   : u.access_until ? ['', `Prueba · ${u.dias === 1 ? 'queda 1 día' : `quedan ${u.dias} días`}`] : ['ok', 'Sin límite'];
 function card(u) {
   const [cls, txt] = state(u), ap = appsOf(u), self = u.id === me;
   return `<div class="ucard" data-u="${u.id}">
     <div class="person" style="border:0;padding:0"><span class="avatar">${esc(initials(u.name || u.email))}</span><span class="grow"><b>${esc(u.name || u.email.split('@')[0])}</b>${self ? '<span class="tag">Tú</span>' : ''}<br><small class="soft">${esc(u.email)} · ${esc(ago(u.last_seen))}</small></span></div>
-    <div class="meta" style="margin:8px 0 0 48px"><span class="chip ${cls}">${esc(txt)}</span><span class="chip ${ap.includes('avanzada') ? 'ok' : ''}">${ap.includes('avanzada') ? '✓' : '✗'} Avanzada</span><span class="chip ${ap.includes('rancho') ? 'ok' : ''}">${ap.includes('rancho') ? '✓' : '✗'} Rancho</span></div>
-    ${self ? '' : `<div class="row wrap" style="margin:8px 0 0 48px">
+    <div class="uapps">${txt === 'Sin límite' || u.admin ? `<span class="chip ${cls}">${u.admin ? 'Admin' : esc(txt)}</span>` : ''}${APPS.map(([k, n]) => `<span class="chip ${ap.includes(k) ? 'ok' : ''}">${ap.includes(k) ? '✓' : '✗'} ${n}</span>`).join('')}</div>
+    ${txt === 'Sin límite' || u.admin ? '' : `<div class="uapps"><span class="chip ${cls}">${esc(txt)}</span></div>`}
+    ${self ? '' : `<div class="ubtns">
       ${u.admin ? '' : '<button class="btn sm ghost" data-a="30">＋30 días</button>'}
       ${!u.admin && (u.access_until || u.expired) ? '<button class="btn sm primary" data-a="inf">Para siempre</button>' : ''}
       ${u.admin ? '' : u.expired ? (u.reviewed ? '' : '<button class="btn sm link" data-a="keep">Dejar bloqueado</button>') : '<button class="btn sm accent" data-a="block">Bloquear</button>'}
       <button class="btn sm link" data-a="more">${openMore === u.id ? 'Menos ▴' : 'Más ▾'}</button></div>
-    ${openMore === u.id ? `<div class="more row wrap">
-      ${u.expired ? '' : `<button class="btn sm ghost" data-a="av">${u.avanzada ? 'Quitar Avanzada' : 'Dar Avanzada'}</button><button class="btn sm ghost" data-a="ra">${u.rancho ? 'Quitar Rancho' : 'Dar Rancho'}</button>`}
+    ${openMore === u.id ? `<div class="more ubtns grid" style="--n:${u.expired ? 3 : 4}">
+      ${u.expired ? '' : [['av', 'avanzada', 'Avanzada'], ['ra', 'rancho', 'Rancho'], ['in', 'instruccion', 'Instrucción']].map(([a, k, n]) => `<button class="btn sm ghost" data-a="${a}">${u[k] ? 'Quitar' : 'Dar'} ${n}</button>`).join('')}
       <button class="btn sm ghost" data-a="name">Renombrar</button><button class="btn sm ghost" data-a="pass">Contraseña</button>
-      <button class="btn sm ghost" data-a="adm">${u.admin ? 'Quitar administrador' : 'Hacer administrador'}</button>
-      <button class="btn sm ghost" data-a="${u.hidden ? 'show' : 'hide'}">${u.hidden ? '👁 Volver a mostrar' : 'Ocultar de la lista'}</button>
+      <button class="btn sm ghost" data-a="adm">${u.admin ? 'Quitar admin' : 'Hacer admin'}</button>
+      <button class="btn sm ghost" data-a="${u.hidden ? 'show' : 'hide'}">${u.hidden ? 'Volver a mostrar' : 'Ocultar de la lista'}</button>
       <button class="btn sm accent" data-a="del">Eliminar cuenta</button></div>` : ''}`}</div>`;
 }
 function render() {
@@ -115,7 +117,7 @@ function render() {
     <label>Nuevo usuario</label>
     <input id="nuName" placeholder="Nombre" maxlength="80"><input id="nuEmail" type="email" placeholder="Correo" style="margin-top:8px">
     <div class="addrow" style="margin:8px 0 0"><input id="nuPass" placeholder="Contraseña (si es nuevo)"><button class="btn ghost" id="nuGen" type="button">Inventar</button></div>
-    <div class="apps"><label><input type="checkbox" id="nuAv" checked> Avanzada</label><label><input type="checkbox" id="nuRa" checked> Rancho</label></div>
+    <div class="apps"><label><input type="checkbox" id="nuAv" checked> Avanzada</label><label><input type="checkbox" id="nuRa" checked> Rancho</label><label><input type="checkbox" id="nuIn" checked> Instrucción</label></div>
     <p class="soft" style="font-size:13px">Tendrá 30 días de prueba. Si el correo ya tiene cuenta, solo se le dan las apps marcadas y entra con su contraseña de siempre.</p>
     <button class="btn primary wide" id="nuOk">Crear y dar acceso</button>`;
   bind();
@@ -129,7 +131,7 @@ function bind() {
     const r = reqs[el.dataset.r];
     el.querySelector('[data-ok]').onclick = () => {
       $('nuName').value = r.name; $('nuEmail').value = r.email; $('nuPass').value = pw();
-      $('nuAv').checked = r.app === 'avanzada'; $('nuRa').checked = r.app === 'rancho';
+      $('nuAv').checked = r.app === 'avanzada'; $('nuRa').checked = r.app === 'rancho' && r.from !== 'instruccion'; $('nuIn').checked = r.from === 'instruccion';
       $('nuOk').dataset.req = JSON.stringify({ id: r.id, app: r.app, from: r.from }); $('nuName').scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     el.querySelector('[data-no]').onclick = () => confirmSheet(`¿Descartar a ${r.name}?`, 'Se borra la solicitud. No se le avisa.', 'Descartar', () =>
@@ -143,14 +145,15 @@ function bind() {
       if (a === '30') return act(() => rpc('admin_extend', { uid: u.id, p_days: 30 }), `${who}: 30 días más ✓`);
       if (a === 'inf') return act(() => rpc('admin_extend', { uid: u.id, p_days: null }), `${who}: sin límite ✓`);
       if (a === 'keep') return act(() => rpc('admin_trial_dismiss', { uid: u.id }), `${who} se queda bloqueado`);
-      if (a === 'block') return confirmSheet(`¿Bloquear a ${who}?`, 'No podrá entrar ni en Avanzada ni en Rancho hasta que le des 30 días más o acceso para siempre.', 'Bloquear', () => act(() => rpc('admin_block', { uid: u.id }), `${who} bloqueado`));
+      if (a === 'block') return confirmSheet(`¿Bloquear a ${who}?`, 'No podrá entrar en Avanzada, Rancho ni Instrucción hasta que le des 30 días más o acceso para siempre.', 'Bloquear', () => act(() => rpc('admin_block', { uid: u.id }), `${who} bloqueado`));
       if (a === 'av') return act(() => rpc('admin_update_user', { uid: u.id, p_approved: !u.avanzada }), u.avanzada ? `${who} ya no tiene Avanzada` : `${who} ya tiene Avanzada ✓`);
       if (a === 'ra') return act(() => rpc('rancho_admin_set', { uid: u.id, p_approved: !u.rancho }), u.rancho ? `${who} ya no tiene Rancho` : `${who} ya tiene Rancho ✓`);
+      if (a === 'in') return act(() => rpc('instr_admin_set', { uid: u.id, p_approved: !u.instruccion }), u.instruccion ? `${who} ya no tiene Instrucción` : `${who} ya tiene Instrucción ✓`);
       if (a === 'hide') return act(() => rpc('admin_hide', { uid: u.id, p_hidden: true }), `${who} oculto. Lo verás en «Ver ocultos»`);
       if (a === 'show') return act(() => rpc('admin_hide', { uid: u.id, p_hidden: false }), `${who} vuelve a la lista`);
-      if (a === 'adm') return confirmSheet(u.admin ? `¿Quitar administrador a ${who}?` : `¿Hacer administrador a ${who}?`, u.admin ? 'Dejará de ver los usuarios y las solicitudes.' : 'Podrá ver y cambiar a todos los usuarios de Avanzada y Rancho, y no tendrá límite de prueba.', u.admin ? 'Quitar' : 'Hacer administrador',
+      if (a === 'adm') return confirmSheet(u.admin ? `¿Quitar administrador a ${who}?` : `¿Hacer administrador a ${who}?`, u.admin ? 'Dejará de ver los usuarios y las solicitudes.' : 'Podrá ver y cambiar a todos los usuarios de Avanzada, Rancho e Instrucción, y no tendrá límite de prueba.', u.admin ? 'Quitar' : 'Hacer administrador',
         () => act(async () => { await rpc('admin_update_user', { uid: u.id, p_role: u.admin ? 'user' : 'admin', p_approved: u.admin ? null : true }); if (!u.admin) await rpc('admin_extend', { uid: u.id, p_days: null }); }, 'Hecho ✓'));
-      if (a === 'del') return confirmSheet(`¿Eliminar la cuenta de ${who}?`, 'Se borra para siempre en Avanzada y Rancho, con sus rutas, puntos y su sitio en los hogares. No se puede deshacer.', 'Eliminar', () => act(() => rpc('admin_delete_user', { uid: u.id }), 'Cuenta eliminada'));
+      if (a === 'del') return confirmSheet(`¿Eliminar la cuenta de ${who}?`, 'Se borra para siempre en Avanzada, Rancho e Instrucción, con sus rutas, puntos, entrenamientos y su sitio en hogares y unidades. No se puede deshacer.', 'Eliminar', () => act(() => rpc('admin_delete_user', { uid: u.id }), 'Cuenta eliminada'));
       if (a === 'name') {
         const s = openSheet(`<h2>Renombrar</h2><input id="rn" value="${esc(u.name)}" maxlength="80"><div class="actions"><button class="btn primary" id="rnOk">Guardar</button></div>`);
         s.querySelector('#rnOk').onclick = () => { closeSheet(); act(() => rpc('admin_update_user', { uid: u.id, p_name: s.querySelector('#rn').value.trim() }), 'Nombre guardado ✓'); };
@@ -161,7 +164,7 @@ function bind() {
         s.querySelector('#npOk').onclick = async () => {
           const v = s.querySelector('#np').value.trim(); if (v.length < 6) return toast('Mínimo 6 caracteres');
           closeSheet(); await act(() => rpc('admin_set_password', { uid: u.id, pw: v }), 'Contraseña cambiada ✓');
-          share('Nueva contraseña', `Hola${u.name ? ' ' + u.name : ''}, tu nueva contraseña para Avanzada y Rancho es: ${v}\n(Puedes cambiarla en Mi cuenta)`);
+          share('Nueva contraseña', `Hola${u.name ? ' ' + u.name : ''}, tu nueva contraseña para Avanzada, Rancho e Instrucción es: ${v}\n(Puedes cambiarla en Mi cuenta)`);
         };
       }
     });
@@ -174,18 +177,19 @@ async function act(fn, msg) {
 }
 async function createUser() {
   const name = $('nuName').value.trim(), email = $('nuEmail').value.trim().toLowerCase(), pass = $('nuPass').value.trim();
-  const av = $('nuAv').checked, ra = $('nuRa').checked;
+  const av = $('nuAv').checked, ra = $('nuRa').checked, ins = $('nuIn').checked;
   if (!email) return toast('Escribe el correo');
-  if (!av && !ra) return toast('Marca al menos una app');
+  if (!av && !ra && !ins) return toast('Marca al menos una app');
   const existing = people.find(p => (p.email || '').toLowerCase() === email);
   if (!existing && pass.length < 6) return toast('Pon una contraseña de al menos 6 caracteres (o pulsa «Inventar»)');
   try {
     let uid = existing?.id;
     if (ra) uid = await rpc('rancho_admin_create_user', { p_email: email, p_password: pass, p_name: name });
     if (av) { if (uid) await rpc('admin_update_user', { uid, p_approved: true, p_name: name || null }); else uid = await rpc('admin_create_user', { p_email: email, p_password: pass, p_name: name, p_admin: false }); }
+    if (ins) uid = uid ? (uid === me ? uid : (await rpc('instr_admin_set', { uid, p_approved: true }), uid)) : await rpc('instr_admin_create_user', { p_email: email, p_password: pass, p_name: name });
     const req = $('nuOk').dataset.req ? JSON.parse($('nuOk').dataset.req) : null;
     if (req) await api(`/rest/v1/${req.app === 'rancho' ? 'rancho_requests' : 'access_requests'}?id=eq.${req.id}`, { method: 'DELETE' }).catch(() => {});
-    const apps = [av ? `Avanzada (rutas): ${URLS.avanzada}` : '', ra ? `Rancho (menús): ${URLS.rancho}` : '', req?.from === 'instruccion' ? `Instrucción (entrenamiento): ${URLS.instruccion}` : ''].filter(Boolean).join('\n');
+    const apps = [av ? `Avanzada (rutas): ${URLS.avanzada}` : '', ra ? `Rancho (menús): ${URLS.rancho}` : '', ins ? `Instrucción (entrenamiento): ${URLS.instruccion}` : ''].filter(Boolean).join('\n');
     const msg = `¡Hola${name ? ' ' + name : ''}! Ya tienes acceso 🙌\n\n${apps}\n\nCorreo: ${email}\n${existing ? 'Contraseña: la que ya usas' : 'Contraseña: ' + pass + '\n(Puedes cambiarla en Mi cuenta)'}\n\nTienes 30 días de prueba.`;
     tell('usuarios-changed'); await load(); render();
     const s = openSheet(`<h2>Usuario listo</h2><p>Pásale estos datos:</p><pre style="white-space:pre-wrap;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px;font:15px/1.4 inherit">${esc(msg)}</pre>
