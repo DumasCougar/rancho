@@ -73,7 +73,7 @@ async function load() {
     api('/rest/v1/access_requests?select=*&order=created_at.asc').catch(() => []),
   ]);
   people = p || [];
-  reqs = [...(ar || []).map(x => ({ ...x, app: 'avanzada' })), ...(rr || []).map(x => ({ ...x, app: 'rancho' }))].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  reqs = [...(ar || []).map(x => ({ ...x, app: 'avanzada' })), ...(rr || []).map(x => ({ ...x, app: 'rancho', from: /^Instrucción( · |$)/.test(x.message || '') ? 'instruccion' : 'rancho' }))].sort((a, b) => a.created_at.localeCompare(b.created_at));
   me = session.user?.id || JSON.parse(atob(session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
 }
 
@@ -107,7 +107,7 @@ function render() {
   $('root').innerHTML = `
     <p class="soft" style="margin:0 0 8px">${people.length} cuentas · ${trial} de prueba · ${blocked} ${blocked === 1 ? 'bloqueada' : 'bloqueadas'}. Las cuentas nuevas tienen 30 días.</p>
     <input id="q" type="search" placeholder="Buscar por nombre o correo" value="${esc(q)}">
-    ${reqs.length ? `<label>Solicitudes de acceso (${reqs.length})</label><div class="box">${reqs.map((r, i) => `<div class="person" data-r="${i}"><span class="grow"><b>${esc(r.name)}</b> <span class="tag">${r.app === 'rancho' ? 'Rancho' : 'Avanzada'}</span><br><span class="soft">${esc(r.email)}</span>${r.uses ? `<br><small>${esc(r.uses)}</small>` : ''}${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
+    ${reqs.length ? `<label>Solicitudes de acceso (${reqs.length})</label><div class="box">${reqs.map((r, i) => `<div class="person" data-r="${i}"><span class="grow"><b>${esc(r.name)}</b> <span class="tag">${r.from === 'instruccion' ? 'Instrucción' : r.app === 'rancho' ? 'Rancho' : 'Avanzada'}</span><br><span class="soft">${esc(r.email)}</span>${r.uses ? `<br><small>${esc(r.uses)}</small>` : ''}${r.message ? `<br><small>${esc(r.message)}</small>` : ''}</span>
       <span class="row"><button class="btn sm primary" data-ok>Dar acceso</button><button class="btn sm ghost" data-no aria-label="Descartar">×</button></span></div>`).join('')}</div>` : ''}
     ${pend.length ? `<label>Han terminado la prueba (${pend.length})</label>${pend.map(card).join('')}` : ''}
     <label>Todos</label>${vis.map(card).join('') || '<p class="soft">Nadie con ese nombre.</p>'}
@@ -130,7 +130,7 @@ function bind() {
     el.querySelector('[data-ok]').onclick = () => {
       $('nuName').value = r.name; $('nuEmail').value = r.email; $('nuPass').value = pw();
       $('nuAv').checked = r.app === 'avanzada'; $('nuRa').checked = r.app === 'rancho';
-      $('nuOk').dataset.req = JSON.stringify({ id: r.id, app: r.app }); $('nuName').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      $('nuOk').dataset.req = JSON.stringify({ id: r.id, app: r.app, from: r.from }); $('nuName').scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     el.querySelector('[data-no]').onclick = () => confirmSheet(`¿Descartar a ${r.name}?`, 'Se borra la solicitud. No se le avisa.', 'Descartar', () =>
       act(() => api(`/rest/v1/${r.app === 'rancho' ? 'rancho_requests' : 'access_requests'}?id=eq.${r.id}`, { method: 'DELETE' }), 'Solicitud descartada'));
@@ -185,7 +185,7 @@ async function createUser() {
     if (av) { if (uid) await rpc('admin_update_user', { uid, p_approved: true, p_name: name || null }); else uid = await rpc('admin_create_user', { p_email: email, p_password: pass, p_name: name, p_admin: false }); }
     const req = $('nuOk').dataset.req ? JSON.parse($('nuOk').dataset.req) : null;
     if (req) await api(`/rest/v1/${req.app === 'rancho' ? 'rancho_requests' : 'access_requests'}?id=eq.${req.id}`, { method: 'DELETE' }).catch(() => {});
-    const apps = [av ? `Avanzada (rutas): ${URLS.avanzada}` : '', ra ? `Rancho (menús): ${URLS.rancho}` : ''].filter(Boolean).join('\n');
+    const apps = [av ? `Avanzada (rutas): ${URLS.avanzada}` : '', ra ? `Rancho (menús): ${URLS.rancho}` : '', req?.from === 'instruccion' ? `Instrucción (entrenamiento): ${URLS.instruccion}` : ''].filter(Boolean).join('\n');
     const msg = `¡Hola${name ? ' ' + name : ''}! Ya tienes acceso 🙌\n\n${apps}\n\nCorreo: ${email}\n${existing ? 'Contraseña: la que ya usas' : 'Contraseña: ' + pass + '\n(Puedes cambiarla en Mi cuenta)'}\n\nTienes 30 días de prueba.`;
     tell('usuarios-changed'); await load(); render();
     const s = openSheet(`<h2>Usuario listo</h2><p>Pásale estos datos:</p><pre style="white-space:pre-wrap;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px;font:15px/1.4 inherit">${esc(msg)}</pre>

@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.19.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -215,7 +215,8 @@ $('lVer').textContent = 'Versión ' + APP_VERSION + (DEMO ? ' · DEMO' : '');
 function showLogin(msg) {
   closeSheet(); $('app').hidden = true; $('login').hidden = false; askMode(false);
   $('lMsg').textContent = msg || '';
-  setTimeout(() => $('lEmail').focus(), 50);
+  setTimeout(() => { if (!$('loginForm').hidden) $('lEmail').focus(); }, 50);
+  window.TrincheraCuenta?.welcome('rancho', () => askMode(true));
 }
 function logout(msg) {
   const s = session; session = null; me = null; hh = null; households = []; menu = null; items = []; recipes = []; proposals = []; members = [];
