@@ -646,3 +646,200 @@ begin
 end; $$;
 revoke execute on function public.rancho_set_my_mode(uuid, text, jsonb) from public, anon;
 grant execute on function public.rancho_set_my_mode(uuid, text, jsonb) to authenticated;
+
+-- ============================================================================
+-- Permiso propio para Instrucción (v1.20.0)
+-- Hasta ahora entraba cualquiera con Avanzada o Rancho. Desde aquí tiene su acceso, como Rancho.
+-- La primera vez se le da a quien ya podía entrar; si se vuelve a ejecutar, no toca los accesos.
+do $$
+begin
+  if to_regclass('public.instr_access') is null then
+    create table public.instr_access (
+      user_id uuid primary key references auth.users(id) on delete cascade,
+      approved boolean not null default true,
+      created_at timestamptz not null default now()
+    );
+    insert into public.instr_access (user_id, approved)
+      select p.id, true from public.profiles p
+      where p.approved or exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved);
+    update public.profiles set expired_apps = array_append(expired_apps, 'instruccion')
+      where cardinality(expired_apps) > 0 and not 'instruccion' = any(expired_apps);
+  end if;
+end $$;
+alter table public.instr_access enable row level security;
+revoke all on public.instr_access from anon, authenticated;
+
+create or replace function public.instr_ok() returns boolean
+language sql security definer stable set search_path = public as $$
+  select auth.uid() is not null and (public.is_admin()
+    or exists (select 1 from public.instr_access where user_id = auth.uid() and approved));
+$$;
+
+create or replace function public.expire_trials() returns int
+language plpgsql security definer set search_path = public as $$
+declare n int := 0; r record;
+begin
+  for r in select p.id, p.approved, exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved) as rancho,
+             exists (select 1 from public.instr_access i where i.user_id = p.id and i.approved) as instr
+           from public.profiles p
+           where p.access_until is not null and p.access_until < now() and p.role <> 'admin' and p.expired_apps is null loop
+    update public.profiles set expired_apps = array_remove(array[case when r.approved then 'avanzada' end, case when r.rancho then 'rancho' end, case when r.instr then 'instruccion' end], null),
+      approved = false, trial_reviewed = false where id = r.id;
+    update public.rancho_access set approved = false where user_id = r.id;
+    update public.instr_access set approved = false where user_id = r.id;
+    n := n + 1;
+  end loop;
+  return n;
+end; $$;
+
+create or replace function public.apps_status() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p record;
+begin
+  perform public.expire_trials();
+  select * into p from public.profiles where id = auth.uid();
+  return jsonb_build_object(
+    'avanzada', coalesce(p.approved, false),
+    'avanzada_suspendida', coalesce(p.suspended, false) and p.expired_apps is null,
+    'rancho', public.rancho_ok(),
+    'rancho_suspendido', exists (select 1 from public.rancho_access where user_id = auth.uid() and not approved) and p.expired_apps is null,
+    'instruccion', public.instr_ok(),
+    'instruccion_suspendida', exists (select 1 from public.instr_access where user_id = auth.uid() and not approved) and p.expired_apps is null,
+    'prueba_terminada', p.expired_apps is not null,
+    'prueba_hasta', p.access_until,
+    'dias_prueba', case when p.access_until is null then null else greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int end);
+end; $$;
+
+-- Activarse una app con un botón: basta con tener activa otra de la familia
+create or replace function public.instr_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  if public.instr_ok() then return true; end if;
+  if (select expired_apps is not null from public.profiles where id = auth.uid()) then
+    raise exception 'Tu prueba de 30 días ha terminado. El administrador ya está avisado.';
+  end if;
+  if exists (select 1 from public.instr_access where user_id = auth.uid() and not approved) then
+    raise exception 'Tu acceso a Instrucción está suspendido. Habla con el administrador.';
+  end if;
+  if not (coalesce((select approved from public.profiles where id = auth.uid()), false) or public.rancho_ok()) then
+    raise exception 'Necesitas una cuenta activa de Avanzada o Rancho para activar Instrucción.';
+  end if;
+  insert into public.instr_access (user_id, approved) values (auth.uid(), true) on conflict (user_id) do nothing;
+  return true;
+end; $$;
+
+create or replace function public.rancho_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  if public.rancho_ok() then return true; end if;
+  if (select expired_apps is not null from public.profiles where id = auth.uid()) then
+    raise exception 'Tu prueba de 30 días ha terminado. El administrador ya está avisado.';
+  end if;
+  if exists (select 1 from public.rancho_access where user_id = auth.uid() and not approved) then
+    raise exception 'Tu acceso a Rancho está suspendido. Habla con el administrador.';
+  end if;
+  if not (coalesce((select approved from public.profiles where id = auth.uid()), false) or public.instr_ok()) then
+    raise exception 'Necesitas una cuenta activa de Avanzada o Instrucción para activar Rancho.';
+  end if;
+  insert into public.rancho_access (user_id, approved) values (auth.uid(), true) on conflict (user_id) do nothing;
+  return true;
+end; $$;
+
+create or replace function public.avanzada_self_join() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.expire_trials();
+  if coalesce((select approved from public.profiles where id = auth.uid()), false) then return true; end if;
+  if (select expired_apps is not null from public.profiles where id = auth.uid()) then
+    raise exception 'Tu prueba de 30 días ha terminado. El administrador ya está avisado.';
+  end if;
+  if coalesce((select suspended from public.profiles where id = auth.uid()), false) then
+    raise exception 'Tu acceso a Avanzada está suspendido. Habla con el administrador.';
+  end if;
+  if not (public.rancho_ok() or public.instr_ok()) then
+    raise exception 'Necesitas una cuenta activa de Rancho o Instrucción para activar Avanzada.';
+  end if;
+  update public.profiles set approved = true where id = auth.uid();
+  return true;
+end; $$;
+
+create or replace function public.admin_trials()
+returns table (id uuid, email text, name text, access_until timestamptz, expired boolean, reviewed boolean, apps text[], dias int)
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  perform public.expire_trials();
+  return query select p.id, p.email::text, coalesce(p.name, ''), p.access_until, p.expired_apps is not null, p.trial_reviewed,
+      coalesce(p.expired_apps, array_remove(array[case when p.approved then 'avanzada' end,
+        case when exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved) then 'rancho' end,
+        case when exists (select 1 from public.instr_access i where i.user_id = p.id and i.approved) then 'instruccion' end], null)),
+      greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int
+    from public.profiles p where p.access_until is not null order by p.access_until;
+end; $$;
+
+create or replace function public.admin_extend(uid uuid, p_days int default 30)
+returns void language plpgsql security definer set search_path = public as $$
+declare apps text[];
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  select expired_apps into apps from public.profiles where id = uid;
+  update public.profiles set
+    access_until = case when p_days is null then null else greatest(now(), coalesce(access_until, now())) + make_interval(days => p_days) end,
+    approved = case when apps is not null and 'avanzada' = any(apps) then true else approved end,
+    expired_apps = null, trial_reviewed = false
+  where id = uid;
+  if apps is not null and 'rancho' = any(apps) then
+    insert into public.rancho_access (user_id, approved) values (uid, true) on conflict (user_id) do update set approved = true;
+  end if;
+  if apps is not null and 'instruccion' = any(apps) then
+    insert into public.instr_access (user_id, approved) values (uid, true) on conflict (user_id) do update set approved = true;
+  end if;
+end; $$;
+
+create or replace function public.instr_admin_set(uid uuid, p_approved boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if uid = auth.uid() then raise exception 'No puedes quitarte el acceso a ti mismo'; end if;
+  insert into public.instr_access (user_id, approved) values (uid, p_approved)
+  on conflict (user_id) do update set approved = p_approved;
+end; $$;
+
+-- Crear usuario para Instrucción. Si el correo ya existe, solo le da acceso a Instrucción.
+create or replace function public.instr_admin_create_user(p_email text, p_password text, p_name text default '')
+returns uuid language plpgsql security definer set search_path = public, auth as $$
+declare uid uuid;
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  select id into uid from auth.users where lower(email) = lower(trim(p_email));
+  if uid is null then
+    uid := public.rancho_admin_create_user(p_email, p_password, p_name);
+    delete from public.rancho_access where user_id = uid;
+  end if;
+  insert into public.instr_access (user_id, approved) values (uid, true) on conflict (user_id) do update set approved = true;
+  return uid;
+end; $$;
+
+drop function if exists public.admin_people();
+create or replace function public.admin_people()
+returns table (id uuid, email text, name text, admin boolean, avanzada boolean, rancho boolean, instruccion boolean, access_until timestamptz,
+  expired boolean, reviewed boolean, apps text[], dias int, last_seen timestamptz, created_at timestamptz, hidden boolean)
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  perform public.expire_trials();
+  return query select p.id, p.email::text, coalesce(p.name, ''), p.role = 'admin' and p.approved, p.approved,
+      exists (select 1 from public.rancho_access a where a.user_id = p.id and a.approved),
+      exists (select 1 from public.instr_access i where i.user_id = p.id and i.approved),
+      p.access_until, p.expired_apps is not null, p.trial_reviewed, p.expired_apps,
+      case when p.access_until is null then null else greatest(0, ceil(extract(epoch from (p.access_until - now())) / 86400))::int end,
+      p.last_seen, p.created_at, p.admin_hidden
+    from public.profiles p order by (p.expired_apps is not null and not p.trial_reviewed) desc, p.created_at desc;
+end; $$;
+
+revoke execute on function public.expire_trials() from public, anon, authenticated;
+revoke execute on function public.admin_people(), public.instr_self_join(), public.instr_admin_set(uuid, boolean), public.instr_admin_create_user(text, text, text) from public, anon;
+grant execute on function public.admin_people(), public.instr_self_join(), public.instr_admin_set(uuid, boolean), public.instr_admin_create_user(text, text, text) to authenticated;
+notify pgrst, 'reload schema';
