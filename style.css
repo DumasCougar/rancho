@@ -312,4 +312,4 @@ body.no-nav{--navh:0px}
 .hero .vwrap{margin-bottom:12px;z-index:1}
 .toolbar:has(#clearMenu){gap:5px}
 .toolbar:has(#clearMenu)>.btn{padding:6px 5px;font-size:clamp(11px,3.1vw,14px)}
-.chips:has(>button:nth-child(9))>button{padding-left:2px;padding-right:2px;font-size:clamp(9.5px,2.75vw,14px);overflow-wrap:anywhere;border-radius:14px}
+.chips:has(>button:nth-child(9))>button{padding-left:1px;padding-right:1px;font-size:clamp(9px,2.55vw,14px);letter-spacing:-.02em;hyphens:auto;border-radius:14px}
