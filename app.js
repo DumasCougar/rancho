@@ -1,6 +1,6 @@
 // Rancho · menús sin pensar
 'use strict';
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.21.0';
 const SUPA = 'https://gnhwgcsafiugqzkexblj.supabase.co';
 const SUPA_KEY = 'sb_publishable_YuSfwgApmlm0xcBwTAvN_Q_8KMisif4';
 const DEMO = /[?&]demo\b/.test(location.search);
@@ -17,7 +17,10 @@ const SECTIONS = ['Fruta y verdura', 'Carne', 'Pescado', 'Lácteos y huevos', 'P
 const DAYN = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['cena', 'Cena']];
-const CUISINES = ['Mediterránea', 'Casera española', 'De cuchara', 'Rápida', 'Ligera', 'Proteica', 'Vegetariana', 'Italiana', 'Asiática', 'Mexicana', 'Para niños', 'Low cost'];
+const WORLD = ['Mediterránea', 'Casera española', 'Italiana', 'Asiática', 'Mexicana', 'India', 'Griega', 'Árabe', 'Peruana', 'Francesa'];
+const STYLES = ['De cuchara', 'Rápida', 'Ligera', 'Proteica', 'Vegetariana', 'Para niños', 'Low cost'];
+const VARIETY = [['siempre', 'Lo de siempre'], ['variado', 'Variado'], ['sorpresa', 'Sorpréndeme']];
+const VARHINT = { siempre: 'Platos conocidos y de casa.', variado: 'Mezcla platos conocidos con otros distintos, sin parecerse entre ellos.', sorpresa: 'Platos poco habituales y de otros países, aunque no sean de las cocinas marcadas.' };
 const APPLIANCES = ['Horno', 'Microondas', 'Freidora de aire', 'Robot de cocina (tipo Thermomix)', 'Olla exprés', 'Olla lenta', 'Plancha o grill', 'Batidora', 'Wok', 'Barbacoa', 'Panificadora', 'Sandwichera'];
 const AVANZADA_URL = 'https://dumascougar.github.io/senda-web/';
 const INSTRUCCION_URL = 'https://dumascougar.github.io/instruccion/';
@@ -518,11 +521,46 @@ const mainPortions = (m, people) => Math.max(0, (people || 0) - extrasOf(m).filt
 const menuPeople = () => menu?.data?.params?.people || 2;
 const rac = n => `${n} ${n === 1 ? 'ración' : 'raciones'}`;
 const handRecipe = (what, n) => fixRecipe({ name: nice(what), servings: n, ingredients: [], steps: [], cuisine: 'A mano' });
-function slotAI(day, meal, people, reason, avoid) {
+// Platos que se han descartado: se recuerdan 60 días en este dispositivo para que no vuelvan a salir
+const rejected = () => (store.get('rejected', {})[hh?.id] || []).filter(x => Date.now() - x.t < 60 * 864e5);
+function reject(names) {
+  const add = names.filter(Boolean), keep = rejected().filter(x => !add.some(n => norm(n) === norm(x.n)));
+  store.set('rejected', { ...store.get('rejected', {}), [hh.id]: [...add.map(n => ({ n, t: Date.now() })), ...keep].slice(0, 60) });
+}
+const uniqNames = l => { const seen = new Set(); return l.filter(n => n && !seen.has(norm(n)) && seen.add(norm(n))); };
+const recentNames = n => uniqNames(recipes.map(r => r.data?.name)).slice(0, n);
+const variety = () => menu?.data?.params?.variety || store.get('wizard', {}).variety || 'variado';
+// exact = quieren justo ese plato (no hay que evitar nada); free = han dicho con sus palabras lo que quieren y eso manda
+function slotAI(day, meal, people, reason, { current = '', exact = false, free = false, options = 1 } = {}) {
   const s = settings(), p = menu?.data?.params || {};
-  return db.ai({ action: 'swap', meal: mealName(meal).toLowerCase(), label: day.label || dayLabel(day.date), current: avoid[0] || '', reason, people,
-    time: p.days?.find(x => x.date === day.date)?.time || 'normal', cuisines: p.cuisines, avoid, pantry: pantryNames(),
+  return db.ai({ action: 'swap', meal: mealName(meal).toLowerCase(), label: day.label || dayLabel(day.date), current, reason, people, exact, free, options, variety: variety(),
+    time: p.days?.find(x => x.date === day.date)?.time || 'normal', cuisines: exact || free ? [] : p.cuisines,
+    avoid: exact ? [] : uniqNames([...menuSlots().map(x => x.meal.recipe?.name), ...rejected().map(x => x.n), ...recentNames(40)]), rejected: exact ? [] : rejected().map(x => x.n), pantry: exact ? [] : pantryNames(),
     diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [], month: MONTHS[new Date().getMonth()] });
+}
+// Busca varias opciones, enseña la lista y llama a done(receta) con la elegida. again() vuelve a la pantalla anterior.
+const hasSource = r => /^https?:\/\//.test(r?.source?.url || '');
+const isAI = r => r && r.cuisine !== 'A mano' && !!r.steps?.length;
+async function findOptions({ title, sub, day, meal, people, reason, free, current, done, change }) {
+  const run = async () => {
+    closeSheet(); busy(true, 'Buscando 3 platos distintos. Puede tardar un minuto.');
+    try {
+      const res = await slotAI(day, meal, people, reason, { current, free, options: 3 });
+      const list = (res.options?.length ? res.options : [res.recipe]).filter(r => r?.name).map(r => fixRecipe(r, people));
+      const no = [current, ...rejected().map(x => x.n)].map(norm), fresh = list.filter(r => !no.includes(norm(r.name)));
+      busy(false); show(fresh.length ? fresh : list);
+    } catch (err) { busy(false); toast(errMsg(err), 10000); }
+  };
+  const show = list => {
+    const b = openSheet(`<span class="kicker">${esc(sub)}</span><h2>${esc(title)}</h2>
+      <div id="opL" style="margin-top:12px">${list.map((r, i) => `<button class="dish" data-o="${i}"><span class="body"><h4>${esc(r.name)}</h4><span class="meta">${r.cuisine ? `<span class="chip">${esc(r.cuisine)}</span>` : ''}${r.time_min ? `<span class="chip">⏱ ${r.time_min} min</span>` : ''}${r.kcal ? `<span class="chip">${r.kcal} kcal</span>` : ''}${hasSource(r) ? '' : '<span class="chip buy">sin fuente</span>'}</span><span class="alt">${r.ingredients.slice(0, 5).map(i => esc(i.name)).join(', ')}</span></span><span class="go">›</span></button>`).join('')}</div>
+      <div class="actions"><button class="btn accent" id="opMore">🎲 Ninguno, busca otros</button>${change ? '<button class="btn ghost" id="opChange">✏️ Pedir otra cosa</button>' : ''}</div>`);
+    const drop = () => reject(list.map(r => r.name));
+    b.querySelectorAll('[data-o]').forEach(x => x.onclick = () => done(list[Number(x.dataset.o)], () => show(list)));
+    b.querySelector('#opMore').onclick = () => { drop(); run(); };
+    if (change) b.querySelector('#opChange').onclick = () => { drop(); change(); };
+  };
+  await run();
 }
 function splitSheet(slot) {
   const people = menuPeople(), main = slot.meal.recipe?.name || 'el plato del menú';
@@ -550,7 +588,7 @@ function splitSheet(slot) {
   b.querySelector('#spAI').onclick = async () => {
     const t = what(); if (!t) return;
     closeSheet(); busy(true, 'Buscando el plato…');
-    let rec; try { rec = fixRecipe((await slotAI(slot.day, slot.meal.meal, n, `Es un plato más para ${rac(n)} que no van a comer ${main}. Lo que quieren: ${t}`, [main])).recipe, n); } catch (err) { rec = handRecipe(t, n); toast('No he podido buscar la receta; lo he apuntado tal cual', 6000); }
+    let rec; try { rec = fixRecipe((await slotAI(slot.day, slot.meal.meal, n, `Es un plato más para ${rac(n)} que no van a comer ${main}. Lo que quieren: ${t}`, { current: main, free: true })).recipe, n); } catch (err) { rec = handRecipe(t, n); toast('No he podido buscar la receta; lo he apuntado tal cual', 6000); }
     busy(false); put(rec, t);
   };
   b.querySelector('#spHand').onclick = () => { const t = what(); if (t) put(handRecipe(t, n), t); };
@@ -579,7 +617,7 @@ function renderMenu() {
   const open = proposals.length;
   const tp = trials.filter(t => t.expired && !t.reviewed).length;
   let html = `${tp ? `<button class="banner" id="trialB"><span class="dot">⏳</span><span><b>${tp === 1 ? 'Una prueba de 30 días ha terminado' : `${tp} pruebas de 30 días han terminado`}</b><small>Toca para desbloquear o dejar bloqueado</small></span></button>` : ''}${open ? `<button class="banner" id="props"><span class="dot">${open}</span><span><b>${open === 1 ? 'Hay una propuesta de cambio' : `Hay ${open} propuestas de cambio`}</b><small>Toca para ver y votar</small></span></button>` : ''}
-    <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}</div></div>
+    <div class="head"><div><span class="kicker">${esc(menuRange())}</span><h2>${esc(d.title || 'Menú')}</h2>${d.note ? `<p>${esc(d.note)}</p>` : ''}${d.noweb ? '<p class="tip">⚠️ Esta vez la IA no ha podido buscar en internet: las recetas son de su cosecha y pueden ser más repetidas.</p>' : ''}</div></div>
     ${d.accepted === false ? (() => { const need = menuSlots().filter(sl => missingFor(sl).length).length; return `<div class="propose"><b>Propuesta de menú</b><span>${need ? `${need} ${need === 1 ? 'plato necesita' : 'platos necesitan'} compra (🛒). Al aceptarlo, lo que falta pasa a la lista de la compra.` : 'Tienes en casa todo lo que hace falta.'} Puedes cambiar platos antes de aceptarlo.</span><button class="btn primary" id="accept">✅ Aceptar menú</button></div>`; })() : ''}
     <div class="toolbar"><button class="btn sm primary" id="gen">Nuevo</button><button class="btn sm ghost" id="clearMenu">🗑 Borrar</button><button class="btn sm ${d.saved ? 'ok' : 'accent'}" id="saveMenu">${d.saved ? '✓ Guardado' : '💾 Guardar'}</button><button class="btn sm ghost" id="shareMenu">Compartir</button><button class="btn sm ghost" id="menuOpts" aria-label="Más opciones del menú">⋯</button></div>`;
   (d.days || []).forEach((day, di) => {
@@ -668,7 +706,7 @@ function wizard() {
   const w = {
     days: new Set(), meals: new Set(st.meals || s.meals), people: st.people || s.people, cuisines: new Set(st.cuisines || s.cuisines),
     time: {}, budget: st.budget || 'normal', goal: st.goal || 'equilibrado', usePantry: st.usePantry ?? true, buy: st.buy ?? true, leftovers: st.leftovers ?? true,
-    batch: st.batch ?? false, notes: menu ? '' : menuDesc().trim().slice(0, 250),
+    batch: st.batch ?? false, variety: st.variety || 'variado', notes: menu ? '' : menuDesc().trim().slice(0, 250),
   };
   // por defecto: de hoy (o mañana si es tarde) hasta el domingo
   const first = new Date().getHours() >= 16 ? 1 : 0;
@@ -689,7 +727,11 @@ function wizard() {
     <label>Personas</label>
     <div class="stepper"><button id="pMinus" aria-label="Menos">−</button><b id="pN"></b><button id="pPlus" aria-label="Más">+</button></div>
     <label>Qué te apetece</label>
-    <div class="chips" id="wCuis">${CUISINES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
+    <div id="wCuis"><div class="chips">${WORLD.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
+    <label>Estilo</label><div class="chips">${STYLES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div></div>
+    <label>Variedad</label>
+    <div class="chips" id="wVar">${VARIETY.map(([k, n]) => `<button class="pick" data-v="${k}">${n}</button>`).join('')}</div>
+    <p class="soft" id="wVarH" style="font-size:13px;margin:6px 0 0"></p>
     <label>Tiempo para cocinar cada día</label>
     <div class="box" id="wTimes"></div>
     <label>Presupuesto</label>
@@ -712,6 +754,7 @@ function wizard() {
     b.querySelectorAll('#wMeals .pick').forEach(x => x.classList.toggle('on', w.meals.has(x.dataset.m)));
     b.querySelectorAll('#wCuis .pick').forEach(x => x.classList.toggle('on', w.cuisines.has(x.dataset.c)));
     b.querySelectorAll('#wBudget .pick').forEach(x => x.classList.toggle('on', x.dataset.b === w.budget));
+    b.querySelectorAll('#wVar .pick').forEach(x => x.classList.toggle('on', x.dataset.v === w.variety)); b.querySelector('#wVarH').textContent = VARHINT[w.variety];
     b.querySelectorAll('#wGoal .pick').forEach(x => x.classList.toggle('on', x.dataset.g === w.goal));
     b.querySelector('#pN').textContent = w.people;
     const sel = [...w.days].sort();
@@ -735,6 +778,7 @@ function wizard() {
   b.querySelectorAll('#wMeals .pick').forEach(x => x.onclick = () => { w.meals.has(x.dataset.m) ? w.meals.delete(x.dataset.m) : w.meals.add(x.dataset.m); paint(); });
   b.querySelectorAll('#wCuis .pick').forEach(x => x.onclick = () => { w.cuisines.has(x.dataset.c) ? w.cuisines.delete(x.dataset.c) : w.cuisines.add(x.dataset.c); paint(); });
   b.querySelectorAll('#wBudget .pick').forEach(x => x.onclick = () => { w.budget = x.dataset.b; paint(); });
+  b.querySelectorAll('#wVar .pick').forEach(x => x.onclick = () => { w.variety = x.dataset.v; paint(); });
   b.querySelectorAll('#wGoal .pick').forEach(x => x.onclick = () => { w.goal = x.dataset.g; paint(); });
   b.querySelector('#pMinus').onclick = () => { w.people = Math.max(1, w.people - 1); paint(); };
   b.querySelector('#pPlus').onclick = () => { w.people = Math.min(12, w.people + 1); paint(); };
@@ -747,14 +791,14 @@ function wizard() {
     w.usePantry = b.querySelector('#wPantry').checked; w.buy = b.querySelector('#wBuy').checked; w.leftovers = b.querySelector('#wLeft').checked; w.batch = b.querySelector('#wBatch').checked;
     w.notes = b.querySelector('#wNotes').value.trim().slice(0, 250);
     if (described) setMenuDesc(w.notes);
-    store.set('wizard', { meals: [...w.meals], people: w.people, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal, usePantry: w.usePantry, buy: w.buy, leftovers: w.leftovers, batch: w.batch, time: w.time });
+    store.set('wizard', { meals: [...w.meals], people: w.people, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal, usePantry: w.usePantry, buy: w.buy, leftovers: w.leftovers, batch: w.batch, variety: w.variety, time: w.time });
     const mealOrder = MEALS.map(m => m[0]).filter(m => w.meals.has(m));
     const payload = {
-      action: 'menu', people: w.people, meals: mealOrder, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal,
+      action: 'menu', people: w.people, meals: mealOrder, cuisines: [...w.cuisines], budget: w.budget, goal: w.goal, variety: w.variety, onlyPantry: !w.buy,
       days: days.map(d => ({ date: d, label: dayLabel(d), time: w.time[d] })), leftovers: w.leftovers, batch: w.batch,
       pantry: (w.usePantry || !w.buy) ? pantryNames() : [], notes: [w.buy ? '' : 'NO quieren comprar nada: usa SOLO la despensa y básicos (sal, aceite, agua, especias)', w.notes && described ? `Piden esto, manda sobre cocina, objetivo y presupuesto: ${w.notes}` : w.notes].filter(Boolean).join('. '), month: MONTHS[new Date().getMonth()],
       diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [],
-      avoid: recipes.slice(0, 40).map(r => r.data?.name).filter(Boolean),
+      avoid: uniqNames([...rejected().map(x => x.n), ...recentNames(60)]), rejected: rejected().map(x => x.n),
       athletes: athletes().slice(0, Math.max(0, w.people)).map(a => ({ name: a.name || 'Instrucción', goal: GOALN[a.targets.goal] || 'entrenar', kcal: a.targets.kcal, protein: a.targets.protein })),
     };
     closeSheet(); busy(true, `${days.length} ${days.length === 1 ? 'día' : 'días'} · ${mealOrder.length * days.length} platos. Puede tardar uno o dos minutos.`);
@@ -768,6 +812,7 @@ function wizard() {
   };
   paint();
 }
+const NOSRC = '<p class="tip" style="margin-top:12px">⚠️ Sin fuente de internet: la ha redactado la IA por su cuenta. Repasa cantidades y tiempos antes de cocinar.</p>';
 function fixRecipe(r, people) {
   r = r || {};
   r.id = r.id || uid(); r.servings = Number(r.servings) || people || 2;
@@ -783,7 +828,7 @@ async function saveNewMenu(res, payload) {
       if (ath.length) out.extras = ath.map(a => ({ id: uid(), servings: 1, plus: false, for: String(a.name || ''), want: 'Instrucción · ' + (a.name || ''), recipe: fixRecipe(a.recipe, 1) }));
       return out;
     }) }));
-  const data = { title: res.title || 'Menú', note: res.note || '', prep: res.prep || [], days, params: payload, accepted: false };
+  const data = { title: res.title || 'Menú', note: res.note || '', prep: res.prep || [], days, params: payload, accepted: false, ...(res.web === false ? { noweb: true } : {}) };
   if (menu) await db.update('rancho_menus', { id: menu.id }, { archived: true }).catch(() => {});
   // cerrar propuestas del menú anterior
   for (const p of proposals) await db.update('rancho_proposals', { id: p.id }, { status: 'rejected' }).catch(() => {});
@@ -827,10 +872,11 @@ function recipeSheet(r, slot, fill, ctx) {
     <h3>Cómo se hace</h3><ol class="steps">${r.steps.map(s => `<li>${esc(s.text)}${s.timer_min ? ` <span class="chip">⏱ ${s.timer_min} min</span>` : ''}</li>`).join('')}</ol>
     ${r.tips ? `<p class="tip">💡 ${esc(r.tips)}</p>` : ''}
     ${r.source?.title || r.source?.url ? `<p class="src">Inspirada en: ${r.source.url && /^https?:\/\//.test(r.source.url) ? `<a href="${esc(r.source.url)}" target="_blank" rel="noopener">${esc(r.source.title || r.source.url)}</a>` : esc(r.source.title)}</p>` : ''}
+    ${isAI(r) && !hasSource(r) ? NOSRC : ''}
     ${empty && fill ? '<p class="tip" style="margin-top:12px">Este plato está apuntado solo con el nombre. Rancho puede buscarte la receta con sus ingredientes y pasos.</p><button class="btn accent wide" id="rFill" style="margin-top:8px">✨ Buscar la receta</button>' : ''}
     <div class="actions">
       <button class="btn accent" id="rCook">👨‍🍳 Modo cocina</button>
-      ${slot ? `<div class="row"><button class="btn ghost grow" id="rAgain">🎲 Dame otra opción</button><button class="btn ghost grow" id="rSwap">🔄 Cambiar con indicaciones</button></div>
+      ${slot ? `<div class="row"><button class="btn ghost grow" id="rAgain">🎲 Dame otras opciones</button><button class="btn ghost grow" id="rSwap">🔄 Cambiar con indicaciones</button></div>
       <button class="btn ghost" id="rAlt">🍽 Otro plato para algunos</button>
       ${slot.meal.cooked ? '' : '<button class="btn primary" id="rDone">✅ Ya lo he cocinado</button>'}
       ${!slot.meal.cooked && missingFor(slot).length ? `<button class="btn ghost" id="rBuy">🛒 Añadir a la lista lo que falta (${missingFor(slot).length})</button>` : ''}
@@ -850,7 +896,7 @@ function recipeSheet(r, slot, fill, ctx) {
     const c = ctx || (slot ? { day: slot.day, meal: slot.meal.meal, n: people } : { day: { date: todayIso() }, meal: 'comida', n: r.servings || 2 });
     sheetClose = null; closeSheet(); busy(true, `Buscando la receta de ${r.name}…`);
     try {
-      const res = await slotAI(c.day, c.meal, c.n, `Quieren exactamente este plato: «${r.name}». Da su receta completa con ese mismo plato, no propongas otro distinto.`, []);
+      const res = await slotAI(c.day, c.meal, c.n, `Quieren exactamente este plato: «${r.name}». Da su receta completa con ese mismo plato, no propongas otro distinto.`, { exact: true });
       const rec = fixRecipe(res.recipe, c.n); busy(false);
       await fill(rec);
       recipeSheet(rec, slot ? menuSlots().find(z => z.key === slot.key) : null);
@@ -874,11 +920,7 @@ function recipeSheet(r, slot, fill, ctx) {
     b.querySelector('#rPick').onclick = () => pickRecipe(rec => editMenu(d => { d.days[slot.di].meals[slot.mi].recipe = rec; }, 'Plato cambiado'));
     b.querySelector('#rMove').onclick = () => moveDish(slot);
     b.querySelector('#rAlt').onclick = () => splitSheet(slot);
-    b.querySelector('#rAgain').onclick = async () => {
-      closeSheet(); busy(true, 'Buscando otra opción…');
-      try { const res = await slotAI(slot.day, slot.meal.meal, menu.data.params?.people || r.servings, 'Otra opción, que sea claramente distinta', menuSlots().map(x => x.meal.recipe?.name).filter(Boolean)); busy(false); swapPreview(slot, fixRecipe(res.recipe, menu.data.params?.people), 'Otra opción'); }
-      catch (err) { busy(false); toast(errMsg(err), 8000); }
-    };
+    b.querySelector('#rAgain').onclick = () => swapOptions(slot, '');
     if (b.querySelector('#rBuy')) b.querySelector('#rBuy').onclick = async () => { closeSheet(); const n = await addMissing([slot]); render(); toast(n ? `${n} a la lista de la compra 🛒` : 'Ya estaba todo en la lista'); };
     if (b.querySelector('#rDone')) b.querySelector('#rDone').onclick = () => cookedSheet(r, people, slot);
     b.querySelectorAll('[data-xv]').forEach(x => x.onclick = () => { const e = xs[Number(x.dataset.xv)]; recipeSheet({ ...(e.recipe || handRecipe(e.want, e.servings)), servings: e.recipe?.servings || e.servings }, null, rec => editMenu(d => { const m = d.days[slot.di]?.meals[slot.mi]; const z = extrasOf(m).find(q => q.id === e.id); if (z) z.recipe = rec; }, 'Receta añadida'), { day: slot.day, meal: slot.meal.meal, n: e.servings }); sheetClose = () => recipeSheet(r, menuSlots().find(z => z.key === slot.key) || slot); });
@@ -1129,35 +1171,30 @@ function swapSheet(slot) {
     <label for="whyTxt">O dilo con tus palabras</label><input id="whyTxt" data-voice placeholder="Me apetece pasta, algo al horno…">
     <div class="actions"><button class="btn accent" id="sGo">Buscar otro plato</button></div>`);
   b.querySelectorAll('#why .pick').forEach(x => x.onclick = () => { reason = reason === x.dataset.w ? '' : x.dataset.w; b.querySelectorAll('#why .pick').forEach(y => y.classList.toggle('on', y.dataset.w === reason)); });
-  b.querySelector('#sGo').onclick = async () => {
-    const s = settings(), p = menu.data.params || {};
-    const txt = [reason, b.querySelector('#whyTxt').value.trim()].filter(Boolean).join('. ');
-    closeSheet(); busy(true, 'Buscando una alternativa…');
-    try {
-      const res = await db.ai({ action: 'swap', meal: mealName(slot.meal.meal).toLowerCase(), label: slot.day.label, current: r.name, people: p.people || r.servings,
-        time: p.days?.find(d => d.date === slot.day.date)?.time || 'normal', cuisines: p.cuisines, reason: txt,
-        avoid: menuSlots().map(x => x.meal.recipe?.name).filter(Boolean), pantry: pantryNames(),
-        diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [], month: MONTHS[new Date().getMonth()] });
-      busy(false); swapPreview(slot, fixRecipe(res.recipe, p.people), txt);
-    } catch (err) { busy(false); toast(errMsg(err), 10000); }
-  };
+  b.querySelector('#sGo').onclick = () => swapOptions(slot, [reason === 'Algo distinto' ? '' : reason, b.querySelector('#whyTxt').value.trim()].filter(Boolean).join('. '));
 }
-function swapPreview(slot, nr, why) {
+// Con petición escrita o marcada, eso manda sobre la cocina del menú y la despensa
+function swapOptions(slot, txt) {
+  const people = menu.data.params?.people || slot.meal.recipe.servings;
+  return findOptions({ title: 'Elige el plato nuevo', sub: `${slot.day.label || dayLabel(slot.day.date)} · ${mealName(slot.meal.meal)}`, day: slot.day, meal: slot.meal.meal, people,
+    reason: txt, free: !!txt, current: slot.meal.recipe.name, change: () => swapSheet(slot), done: (nr, back) => swapPreview(slot, nr, txt, back) });
+}
+function swapPreview(slot, nr, why, back) {
   const alone = members.length <= 1;
   const b = openSheet(`<span class="kicker">Propuesta</span><h2>${esc(nr.name)}</h2>
     <div class="meta">${nr.time_min ? `<span class="chip">⏱ ${nr.time_min} min</span>` : ''}${nr.kcal ? `<span class="chip">${nr.kcal} kcal</span>` : ''}${nr.difficulty ? `<span class="chip">${esc(nr.difficulty)}</span>` : ''}</div>
     <p class="soft">En lugar de <s>${esc(slot.meal.recipe.name)}</s></p>
-    <p>${nr.ingredients.slice(0, 8).map(i => esc(i.name)).join(', ')}${nr.ingredients.length > 8 ? '…' : ''}</p>
+    <p>${nr.ingredients.slice(0, 8).map(i => esc(i.name)).join(', ')}${nr.ingredients.length > 8 ? '…' : ''}</p>${isAI(nr) && !hasSource(nr) ? NOSRC : ''}
     ${alone ? '' : `<label for="pNote">Mensaje para el resto (opcional)</label><input id="pNote" placeholder="¿Os parece mejor esto?" maxlength="140">`}
     <div class="actions">
       <button class="btn accent" id="pOk">${alone ? 'Poner este plato' : 'Proponer al hogar'}</button>
       ${alone ? '' : '<button class="btn ghost" id="pNow">Cambiarlo ya, sin votar</button>'}
       <button class="btn ghost" id="pView">Ver la receta entera</button>
-      <button class="btn link" id="pOther">Prefiero otro</button>
+      <button class="btn link" id="pOther">${back ? '‹ Ver las otras opciones' : 'Prefiero otro'}</button>
     </div>`);
-  b.querySelector('#pView').onclick = () => { const back = () => swapPreview(slot, nr, why); recipeSheet(nr); sheetClose = back; };
-  b.querySelector('#pOther').onclick = () => swapSheet(slot);
-  const apply = async () => { closeSheet(); try { await applySwap(slot.key, nr); toast('Plato cambiado'); } catch (err) { toast(errMsg(err)); } };
+  b.querySelector('#pView').onclick = () => { const again = () => swapPreview(slot, nr, why, back); recipeSheet(nr); sheetClose = again; };
+  b.querySelector('#pOther').onclick = () => back ? back() : swapSheet(slot);
+  const apply = async () => { closeSheet(); try { await applySwap(slot.key, nr); reject([slot.meal.recipe.name]); toast('Plato cambiado'); } catch (err) { toast(errMsg(err)); } };
   b.querySelector('#pOk').onclick = alone ? apply : async () => {
     try {
       await db.insert('rancho_proposals', [{ household_id: hh.id, menu_id: menu.id, slot: slot.key, old_name: slot.meal.recipe.name, recipe: nr,
@@ -1231,15 +1268,14 @@ function addDishSheet(di) {
   }, 'Plato añadido', true);
   b.querySelector('#adPick').onclick = () => pickRecipe(put);
   b.querySelector('#adOk').onclick = () => { const t = b.querySelector('#adTxt').value.trim(); if (!t) return toast('Escribe el plato'); put(fixRecipe({ name: nice(t), servings: menu.data.params?.people || 2, ingredients: [], steps: [], cuisine: 'A mano' })); };
-  b.querySelector('#adAI').onclick = async () => {
-    const s = settings(), p = menu.data.params || {};
-    closeSheet(); busy(true, 'Buscando un plato…');
-    try {
-      const res = await db.ai({ action: 'swap', meal: mealName(meal).toLowerCase(), label: day.label, current: '', reason: 'plato nuevo para ese hueco', people: p.people || 2,
-        time: p.days?.find(x => x.date === day.date)?.time || 'normal', cuisines: p.cuisines, avoid: menuSlots().map(x => x.meal.recipe?.name).filter(Boolean), pantry: pantryNames(),
-        diet: s.diet !== 'Omnívora' ? s.diet : '', allergies: s.allergies, dislikes: s.dislikes, appliances: s.appliances || [], month: MONTHS[new Date().getMonth()] });
-      busy(false); put(fixRecipe(res.recipe, p.people));
-    } catch (err) { busy(false); toast(errMsg(err), 8000); }
+  b.querySelector('#adAI').onclick = () => {
+    const what = b.querySelector('#adTxt').value.trim();
+    findOptions({ title: 'Elige un plato', sub: `${day.label || dayLabel(day.date)} · ${mealName(meal)}`, day, meal, people: menu.data.params?.people || 2, reason: what, free: !!what, current: '', change: () => addDishSheet(di),
+      done: (nr, back) => {
+        const v = openSheet(`<span class="kicker">Propuesta</span><h2>${esc(nr.name)}</h2><p>${nr.ingredients.map(i => esc(i.name)).join(', ')}</p>${hasSource(nr) ? '' : NOSRC}
+          <div class="actions"><button class="btn accent" id="aoOk">Poner este plato</button><button class="btn ghost" id="aoBack">‹ Ver las otras</button></div>`);
+        v.querySelector('#aoOk').onclick = () => put(nr); v.querySelector('#aoBack').onclick = back;
+      } });
   };
 }
 function menuOptions() {
@@ -1840,7 +1876,8 @@ function prefsSheet(first = false) {
     <label>Aparatos que tenemos para cocinar</label><div class="chips" id="pApp">${APPLIANCES.map(a => `<button class="pick" data-a="${a}">${a}</button>`).join('')}</div>
     <p class="soft" style="font-size:13px;margin:6px 0 0">Las recetas solo usarán lo que marques (y la placa o fuegos, que se dan por hecho).</p>
     <label>Comidas que solemos planificar</label><div class="chips" id="pMeals">${MEALS.map(([k, n]) => `<button class="pick" data-m="${k}">${n}</button>`).join('')}</div>
-    <label>Cocina favorita</label><div class="chips" id="pCuis">${CUISINES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
+    <div id="pCuis"><label>Cocina favorita</label><div class="chips">${WORLD.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div>
+    <label>Estilo</label><div class="chips">${STYLES.map(c => `<button class="pick" data-c="${c}">${c}</button>`).join('')}</div></div>
     <div class="actions"><button class="btn primary" id="pOk">Guardar</button></div>`);
   const paint = () => {
     b.querySelector('#ppN').textContent = st.people;

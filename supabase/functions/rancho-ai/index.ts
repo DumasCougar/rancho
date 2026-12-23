@@ -1,4 +1,4 @@
-// Rancho · función de IA (v1.14.0: platos aparte para quien entrena con Instrucción)
+// Rancho · función de IA (v1.21.0: más variedad, tres opciones por plato y aviso sin búsqueda)
 // Supabase → Edge Functions → rancho-ai. Secretos necesarios: GEMINI_API_KEY (y opcional GEMINI_MODEL).
 // Acciones: "menu" (menú de varios días), "swap" (otro plato para un hueco), "ticket" (leer la foto de un ticket).
 // Solo la usan cuentas con acceso a Rancho, con un límite diario por persona para no gastar la clave.
@@ -64,7 +64,7 @@ function rules(p: any) {
     `"qty" es para el número total de raciones de la receta ("servings"); usa null si es "al gusto".`,
     `"section" de cada ingrediente es una de: ${SECTIONS.join(", ")}.`,
     `En "steps", "timer_min" son los minutos de espera de ese paso (horno, cocción, reposo) o 0.`,
-    `Recetas realistas, de casa, con ingredientes fáciles de encontrar en un supermercado español en ${p.month || "esta época"}; prioriza producto de temporada.`,
+    `Recetas realistas, que se puedan hacer en casa, con ingredientes que se encuentren en un supermercado español (también en su sección internacional). Si usas producto fresco, mejor de temporada (${p.month || "esta época"}).`,
   ];
   if (p.allergies) lines.push(`ALERGIAS E INTOLERANCIAS (prohibido usar, ni trazas evidentes): ${p.allergies}.`);
   if (p.dislikes) lines.push(`No incluir (no les gusta): ${p.dislikes}.`);
@@ -82,6 +82,12 @@ function extractJson(text: string) {
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
   if (a < 0 || b < a) throw new Error("La IA no devolvió un menú válido. Prueba otra vez.");
   return JSON.parse(text.slice(a, b + 1));
+}
+
+// Sin búsqueda real, cualquier enlace es inventado: se quita la fuente de todas las recetas
+function dropSources(o: any) {
+  if (Array.isArray(o)) o.forEach(dropSources);
+  else if (o && typeof o === "object") { if (o.source && typeof o.source === "object") o.source = { title: "", url: "" }; Object.values(o).forEach(dropSources); }
 }
 
 async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = {}) {
@@ -108,7 +114,8 @@ async function gemini(parts: unknown[], { search = false, temperature = 0.8 } = 
         throw new Error(last);
       }
       const text = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || "").join("");
-      try { const out = extractJson(text); console.log("ok", model, useSearch); return out; }
+      try { const out = extractJson(text), web = useSearch && !!j.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length;
+        out.web = web; if (!web) dropSources(out); console.log("ok", model, useSearch, "web", web); return out; }
       catch (e) { last = (e as Error).message; console.error("json", model, text.slice(0, 300)); }
     }
     await discoverModels();
@@ -128,21 +135,53 @@ Para cada comida pon en "athletes" un plato para cada una, con "servings": 1, aj
 Puede parecerse al plato de los demás (mismos ingredientes base para cocinar a la vez) pero adaptado. El plato principal "recipe" es para las otras ${rest} ${rest === 1 ? "persona" : "personas"} ("servings": ${rest || 1}).`;
 }
 
+// Lo que se elige como "cocina" mezcla países y estilos: los estilos se cumplen siempre, los países admiten variedad
+const STYLES = ["De cuchara", "Rápida", "Ligera", "Proteica", "Vegetariana", "Para niños", "Low cost"];
+// Ideas al azar en cada petición: sin ellas la IA tiende a devolver siempre los mismos platos
+const IDEAS = ["salteado al wok", "curry suave", "plato de legumbre no guisada (ensalada tibia, hamburguesa, hummus)", "pescado en papillote", "carne guisada con especias", "arroz que no sea paella", "fideos asiáticos",
+  "verdura asada como protagonista", "tortitas o wraps rellenos", "huevos en salsa (shakshuka, turcos)", "masa salada casera o de hojaldre", "marinado cítrico", "bol con grano (quinoa, bulgur, cuscús)", "sopa de otro país",
+  "albóndigas en salsa poco habitual", "pasta con salsa sin tomate", "guiso con leche de coco", "pescado azul especiado", "relleno al horno", "ensalada templada con proteína", "brocheta", "plato con frutos secos y fruta",
+  "gratinado de verduras", "cerdo agridulce", "pollo con yogur y especias", "gnocchi, ñoquis o dumplings", "tacos o tostadas con pescado", "setas como base", "patata rellena o en puré especiado", "tofu, tempeh o soja texturizada",
+  "marisco o cefalópodo salteado", "estofado de pavo o conejo", "salsa de cacahuete o sésamo", "receta regional española poco conocida", "risotto de cebada o de verdura", "empanadillas al horno"];
+const some = (n: number) => { const a = [...IDEAS]; for (let i = a.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [a[i], a[k]] = [a[k], a[i]]; } return a.slice(0, n).join("; "); };
+const names = (v: unknown, n: number) => (Array.isArray(v) ? v : []).map((x) => clean(x, 80)).filter(Boolean).slice(0, n);
+
+function varietyText(p: any, dishes: number) {
+  const all = names(p.cuisines, 20), styles = all.filter((c) => STYLES.includes(c)), world = all.filter((c) => !STYLES.includes(c));
+  const v = p.variety || "variado", out = [];
+  if (styles.length) out.push(`Estilo que hay que cumplir: ${styles.join(", ")}.`);
+  if (v === "siempre") out.push(`Cocinas: ${world.join(", ") || "casera, mediterránea"}. Quieren platos conocidos, de los de siempre.`);
+  else if (v === "sorpresa") out.push(`Cocinas que les gustan: ${world.join(", ") || "cualquiera"}, pero quieren que los SORPRENDAS: platos reales que no suelen hacerse en una casa española, de países y técnicas distintos, y al menos la mitad de fuera de esas cocinas. Nada de lo típico (tortilla, lentejas con chorizo, pollo asado, macarrones con tomate, crema de calabacín, salmón a la plancha).`);
+  else out.push(`Cocinas: ${world.join(", ") || "libre, de varios países"}. Quieren VARIEDAD: reparte entre ellas y no te quedes en los platos más típicos de cada una; como mucho un tercio pueden ser platos muy conocidos.`);
+  if (v !== "siempre") out.push(`Que cambien de verdad entre sí el ingrediente principal, la técnica, la salsa y el origen. Ideas para inspirarte (usa solo las que encajen con todo lo demás): ${some(Math.min(14, Math.max(6, dishes)))}.`);
+  return out.join("\n");
+}
+function avoidText(p: any) {
+  const rec = names(p.avoid, 100), no = names(p.rejected, 60);
+  return [
+    no.length ? `Han RECHAZADO estos platos; no los propongas ni con otro nombre ni en versión parecida: ${no.join("; ")}.` : "",
+    rec.length ? `Han comido o tienen ya estos platos; no los repitas ni propongas uno casi igual (mismo ingrediente principal con la misma preparación): ${rec.join("; ")}.` : "",
+  ].filter(Boolean).join("\n");
+}
+
 function menuPrompt(p: any) {
   const days = (p.days || []).map((d: any) => `- ${d.label} (${d.date}): tiempo para cocinar ${d.time || "normal"}`).join("\n");
   const meals = (p.meals || ["comida", "cena"]).join(", ");
-  return `Eres el cocinero de casa de una familia española. Prepara un menú para estos días:
+  const dishes = (p.days || []).length * (p.meals?.length || 2);
+  return `Eres un cocinero con mucho repertorio que prepara el menú de una casa en España, para estos días:
 ${days}
 
 Comidas de cada día: ${meals}. Para ${p.people || 2} personas.${athletesText(p)}
-Tipo de cocina que quieren: ${(p.cuisines || []).join(", ") || "variada, mediterránea"}.
+${p.notes ? `LO QUE PIDEN (manda sobre cocina, variedad, objetivo, presupuesto y despensa; nunca sobre alergias ni tipo de alimentación): ${p.notes}` : ""}
+${varietyText(p, dishes)}
 Presupuesto: ${p.budget || "normal"}. Objetivo: ${p.goal || "equilibrado"}.
 Tiempo: "rápido" = 20 min máximo, "normal" = unos 40 min, "sin prisa" = puede ser elaborado o de horno.
-${p.pantry?.length ? `Tienen en casa y hay que gastar primero (sobre todo lo perecedero): ${p.pantry.join(", ")}.` : ""}
+${p.pantry?.length ? (p.onlyPantry || p.variety === "siempre"
+    ? `Tienen en casa y hay que gastar primero (sobre todo lo perecedero): ${p.pantry.join(", ")}.`
+    : `Tienen en casa: ${p.pantry.join(", ")}. Da salida a lo perecedero en algunos platos, pero no hagas girar todo el menú en torno a esta lista: se puede comprar lo que falte.`) : ""}
 ${p.leftovers ? "Aprovecha sobras: algún plato debe reutilizar lo que sobra de otro (dilo en \"leftovers\")." : ""}
 ${p.batch ? `Batch cooking: en "prep" explica qué dejar preparado el ${p.batchDay || "domingo"} para ahorrar tiempo entre semana.` : ""}
-${p.avoid?.length ? `No repitas estos platos recientes: ${p.avoid.join(", ")}.` : ""}
-${p.notes ? `Además: ${p.notes}` : ""}
+${avoidText(p)}
 Varía proteínas (legumbre, pescado, carne, huevo) y no repitas plato. Los desayunos, si se piden, sencillos.
 Busca en internet recetas reales y fiables en español para inspirarte y pon la fuente de cada una en "source" con su URL real de la página de la receta (no inventes URLs; si no la tienes, deja "url" vacío).
 
@@ -158,17 +197,20 @@ Responde SOLO con este JSON, sin texto antes ni después:
 }
 
 function swapPrompt(p: any) {
-  return `Eres el cocinero de casa de una familia española. Necesitan OTRO plato para ${p.meal || "comer"} del ${p.label || "día"},
-en lugar de "${p.current || ""}". Para ${p.people || 2} personas. Tiempo disponible: ${p.time || "normal"}.
-Tipo de cocina del menú: ${(p.cuisines || []).join(", ") || "variada"}.
-${p.reason ? `Lo que piden: ${p.reason}.` : "Que sea claramente distinto."}
-No uses ninguno de estos platos que ya están en el menú: ${(p.avoid || []).join(", ")}.
-${p.pantry?.length ? `Si encaja, usa algo de lo que tienen en casa: ${p.pantry.join(", ")}.` : ""}
-Busca en internet una receta real y pon su fuente en "source" (no inventes la URL; si no la tienes, déjala vacía).
+  const n = Math.min(3, Math.max(1, Number(p.options) || 1));
+  const ask = p.exact ? p.reason : p.reason ? `LO QUE PIDEN (manda sobre cocina, variedad y despensa; nunca sobre alergias ni tipo de alimentación): ${p.reason}.` : "Que sea claramente distinto: otro ingrediente principal y otra técnica.";
+  return `Eres un cocinero con mucho repertorio que cocina para una casa en España. Necesitan ${n > 1 ? `${n} OPCIONES de plato, para elegir una,` : "un plato"} para ${p.meal || "comer"} del ${p.label || "día"}${p.current && !p.exact ? `, en lugar de "${p.current}"` : ""}.
+Para ${p.people || 2} personas. Tiempo disponible: ${p.time || "normal"} ("rápido" = 20 min máximo, "normal" = unos 40 min, "sin prisa" = lo que haga falta).
+${ask}
+${p.exact ? "" : p.free ? "Cumple lo que piden sin caer en el plato más típico, salvo que lo nombren." : varietyText(p, 8)}
+${n > 1 ? `Las ${n} opciones deben ser muy distintas entre sí${p.free ? ", cumpliendo todas lo que piden" : " (ingrediente principal, técnica y país)"}.` : ""}
+${p.exact ? "" : avoidText(p)}
+${p.pantry?.length ? `Tienen en casa: ${p.pantry.join(", ")}. Úsalo solo si encaja; se puede comprar lo que falte.` : ""}
+Busca en internet recetas reales y pon la fuente de cada una en "source" (no inventes la URL; si no la tienes, déjala vacía).
 
 ${rules(p)}
 
-Responde SOLO con este JSON: {"recipe": ${RECIPE_SHAPE}}`;
+Responde SOLO con este JSON${n > 1 ? `, con ${n} recetas en "options"` : ""}: ${n > 1 ? `{"options": [${RECIPE_SHAPE}]}` : `{"recipe": ${RECIPE_SHAPE}}`}`;
 }
 
 function ticketPrompt() {
@@ -213,11 +255,12 @@ Deno.serve(async (req) => {
     if (p.action === "menu") {
       if (!Array.isArray(p.days) || !p.days.length || p.days.length > 14) return json({ error: "Elige entre 1 y 14 días" }, 400);
       for (const k of ["allergies", "dislikes", "diet", "notes", "budget", "goal"]) p[k] = clean(p[k]);
-      out = await gemini([{ text: menuPrompt(p) }], { search: true });
+      out = await gemini([{ text: menuPrompt(p) }], { search: true, temperature: p.variety === "siempre" ? 0.8 : 1 });
       if (!Array.isArray(out.days)) throw new Error("La IA no devolvió un menú válido. Prueba otra vez.");
     } else if (p.action === "swap") {
       for (const k of ["allergies", "dislikes", "diet", "reason", "current"]) p[k] = clean(p[k]);
       out = await gemini([{ text: swapPrompt(p) }], { search: true, temperature: 1 });
+      if (Array.isArray(out.options)) { out.options = out.options.map((o: any) => o?.recipe || o).filter((o: any) => o?.name).slice(0, 3); out.recipe = out.options[0]; }
       if (!out.recipe?.name) throw new Error("La IA no devolvió un plato válido. Prueba otra vez.");
     } else if (p.action === "ticket") {
       if (!p.image || String(p.image).length > 8_000_000) return json({ error: "Foto no válida o demasiado grande" }, 400);

@@ -100,7 +100,7 @@ window.RanchoDemo = function () {
       if (p.action === 'ticket') return { store: 'Mercadona', date: new Date().toISOString().slice(0, 10), items: [
         { name: 'Pechuga de pollo', qty: '600 g', price: 4.95, section: 'Carne' }, { name: 'Calabacines', qty: '2', price: 1.38, section: 'Fruta y verdura' }, { name: 'Huevos', qty: '12', price: 2.6, section: 'Lácteos y huevos' },
         { name: 'Leche semidesnatada', qty: '6 l', price: 5.7, section: 'Lácteos y huevos' }, { name: 'Arroz', qty: '1 kg', price: 1.45, section: 'Despensa' }, { name: 'Tomates', qty: '1 kg', price: 2.19, section: 'Fruta y verdura' }], total_ticket: 21.12 };
-      if (p.action === 'swap') return { recipe: pick(p.meal === 'desayuno' ? POOL.slice(12) : POOL.slice(0, 12), [...(p.avoid || []), p.current]) };
+      if (p.action === 'swap') { const av = [...(p.avoid || []), ...(p.rejected || []), p.current], options = []; for (let i = 0; i < (p.options || 1); i++) { const r = pick(p.meal === 'desayuno' ? POOL.slice(12) : POOL.slice(0, 12), av); av.push(r.name); options.push(r); } return { recipe: options[0], options }; }
       const used = [];
       const days = p.days.map(d => ({ date: d.date, label: d.label, meals: p.meals.map(m => {
         const list = m === 'desayuno' ? POOL.slice(12) : POOL.slice(0, 12);
